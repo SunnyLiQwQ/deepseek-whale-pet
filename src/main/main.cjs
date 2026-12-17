@@ -1,0 +1,341 @@
+// Main process: Deepseek Whale Pet desktop pet.
+const { app, BrowserWindow, Tray, Menu, ipcMain, screen, nativeImage, dialog } = require('electron');
+const path = require('node:path');
+const fs = require('node:fs');
+const layout = require('./layout.cjs');
+const win32 = require('./win32.cjs');
+const { getStore } = require('./store-access.cjs');
+const { registerScheme, serveApp } = require('./protocol.cjs');
+const { THEMES } = require('../shared/settings.cjs');
+
+const APP_ID = 'com.deepseek.whale-pet';
+const IS_DEV = process.argv.includes('--dev');
+const APP_ROOT = path.join(__dirname, '..', '..');
+
+app.setAppUserModelId(APP_ID);
+registerScheme();
+
+let petWin = null;
+let settingsWin = null;
+let tray = null;
+let cursorTimer = null;
+let lastCursor = { x: 0, y: 0 };
+let movingUntil = 0;
+let lastSendAt = 0;
+let quitting = false;
+let dragBase = null;
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (petWin && !petWin.isDestroyed()) { petWin.showInactive(); applyZOrder(store.load().zOrder); }
+  });
+}
+
+const store = {
+  load: () => getStore().load(),
+  save: (patch) => getStore().save(patch),
+  reset: () => getStore().reset()
+};
+
+// ----------------------------------------------------------------- windows
+function createPetWindow() {
+  const s = store.load();
+  const b = layout.computeBounds(screen.getPrimaryDisplay().workArea, s.position, s.scale);
+  petWin = new BrowserWindow({
+    ...b,
+    frame: false, transparent: true, backgroundColor: '#00000000',
+    resizable: false, movable: true, maximizable: false, minimizable: false,
+    fullscreenable: false, skipTaskbar: true, hasShadow: false, focusable: true,
+    show: false, roundedCorners: false, thickFrame: false, title: 'Deepseek Whale Pet',
+    webPreferences: {
+      preload: path.join(__dirname, '..', 'preload', 'pet-preload.cjs'),
+      contextIsolation: true, nodeIntegration: false, sandbox: false,
+      backgroundThrottling: false, spellcheck: false
+    }
+  });
+  petWin.setMenu(null);
+  if (win32.IS_WIN) { win32.setNoActivate(petWin); win32.setToolWindow(petWin); }
+  // NO setIgnoreMouseEvents here — instead the window SHAPE is trimmed to the character
+  // (and sidebar) so transparent regions are not part of the window and clicks pass
+  // through naturally. The renderer reports the opaque mask and we setShape() it.
+  petWin.loadURL('pet://app/dist/pet/index.html');
+  petWin.once('ready-to-show', () => {
+    petWin.showInactive();
+    applyZOrder(store.load().zOrder);
+    applyPassthrough(store.load().passthrough);
+    sendCursor(true);
+  });
+  petWin.on('closed', () => { petWin = null; });
+  return petWin;
+}
+
+function applyZOrder(zOrder) {
+  if (!petWin || petWin.isDestroyed()) return;
+  const level = zOrder === 2 ? 'top' : zOrder === 0 ? 'bottom' : 'normal';
+  petWin.setAlwaysOnTop(zOrder === 2, 'screen-saver');
+  if (win32.IS_WIN) win32.setNativeZOrder(petWin, level);
+}
+
+function applyGeometry(s) {
+  if (!petWin || petWin.isDestroyed()) return;
+  petWin.setBounds(layout.computeBounds(screen.getPrimaryDisplay().workArea, s.position, s.scale));
+}
+
+function applyAutostart(enabled) {
+  if (!win32.IS_WIN) return;
+  try {
+    app.setLoginItemSettings({
+      openAtLogin: !!enabled, path: process.execPath,
+      args: app.isPackaged ? [] : [APP_ROOT]
+    });
+  } catch (err) { console.warn('[autostart]', err.message); }
+}
+
+function broadcast(channel, payload) {
+  if (petWin && !petWin.isDestroyed()) petWin.webContents.send(channel, payload);
+  if (settingsWin && !settingsWin.isDestroyed()) settingsWin.webContents.send(channel, payload);
+}
+
+function updateSettings(patch) {
+  const prev = store.load();
+  const next = store.save(patch);
+  if (next.zOrder !== prev.zOrder) applyZOrder(next.zOrder);
+  if (next.scale !== prev.scale || next.position.x !== prev.position.x || next.position.y !== prev.position.y) applyGeometry(next);
+  if (next.autostart !== prev.autostart) applyAutostart(next.autostart);
+  if (next.showTray !== prev.showTray || next.passthrough !== prev.passthrough) applyTray();
+  if (next.passthrough !== prev.passthrough) applyPassthrough(next.passthrough);
+  if (next.locked !== prev.locked && tray && !tray.isDestroyed()) tray.setContextMenu(buildTrayMenu());
+  broadcast('settings:changed', next);
+  return next;
+}
+
+// In passthrough mode the pet window ignores ALL mouse input (and forwards clicks to
+// whatever is behind it). `forward: true` keeps cursor-move events flowing to the
+// renderer (so the pet can still watch the cursor) while clicks pass through.
+function applyPassthrough(enabled) {
+  if (!petWin || petWin.isDestroyed()) return;
+  try {
+    petWin.setIgnoreMouseEvents(!!enabled, { forward: true });
+    // toggling ignore-mouse can disturb the window's z-order (especially "bottom").
+    // Re-apply the current z-order after the toggle so the level sticks.
+    applyZOrder(store.load().zOrder);
+  } catch (err) { console.warn('[passthrough]', err.message); }
+}
+
+function openSettings(tab) {
+  if (settingsWin && !settingsWin.isDestroyed()) {
+    settingsWin.show(); settingsWin.focus();
+    settingsWin.webContents.send('settings:set-tab', tab || 'general');
+    return;
+  }
+  settingsWin = new BrowserWindow({
+    width: 560, height: 740, minWidth: 460, minHeight: 560,
+    frame: false, backgroundColor: '#f5f6f9', show: false, title: 'Deepseek Whale Pet · 设置',
+    webPreferences: {
+      preload: path.join(__dirname, '..', 'preload', 'settings-preload.cjs'),
+      contextIsolation: true, nodeIntegration: false, sandbox: false
+    }
+  });
+  settingsWin.setMenu(null);
+  settingsWin.loadURL('pet://app/dist/settings/index.html');
+  settingsWin.once('ready-to-show', () => {
+    settingsWin.show(); settingsWin.focus();
+    settingsWin.webContents.send('settings:init', { settings: store.load(), themes: THEMES, tab: tab || 'general' });
+  });
+  // Reuse the window: hide instead of destroy, so reopening is instant and reliable.
+  settingsWin.on('close', (e) => {
+    if (!quitting) { e.preventDefault(); settingsWin.hide(); }
+  });
+  settingsWin.on('closed', () => { settingsWin = null; });
+}
+
+// ----------------------------------------------------------------- cursor
+function sendCursor(force = false) {
+  if (!petWin || petWin.isDestroyed()) return;
+  const c = screen.getCursorScreenPoint();
+  const now = Date.now();
+  const moved = Math.hypot(c.x - lastCursor.x, c.y - lastCursor.y) >= 2;
+  if (moved) { lastCursor = c; movingUntil = now + 600; }
+  if (!force && now - lastSendAt < 33) return;
+  lastSendAt = now;
+  const b = petWin.getBounds();
+  petWin.webContents.send('cursor:update', {
+    x: c.x, y: c.y, at: now,
+    windowX: b.x, windowY: b.y, windowW: b.width, windowH: b.height,
+    inside: c.x >= b.x && c.x <= b.x + b.width && c.y >= b.y && c.y <= b.y + b.height,
+    nx: ((c.x - b.x) / b.width) * 2 - 1,
+    ny: ((c.y - b.y) / b.height) * 2 - 1,
+    moving: now < movingUntil
+  });
+}
+
+function startCursorLoop() {
+  if (cursorTimer) return;
+  cursorTimer = setInterval(() => sendCursor(false), 33);
+}
+
+// ----------------------------------------------------------------- drag
+// The renderer reports pointer deltas directly (robust: no reliance on the OS cursor
+// position or GetAsyncKeyState, both of which are unreliable under some Windows
+// sessions / remote-desktop). Each delta moves the window by that amount.
+function startDrag() {
+  if (!petWin || store.load().locked) return;
+  dragBase = petWin.getBounds();
+}
+
+function dragBy(dx, dy) {
+  // dx/dy is the ABSOLUTE screen-space delta since pointerdown. Move the window to
+  // dragBase + delta (no feedback oscillation, since the base is fixed at down-time).
+  if (!petWin || petWin.isDestroyed() || store.load().locked || !dragBase) return;
+  petWin.setBounds({
+    x: Math.round(dragBase.x + dx),
+    y: Math.round(dragBase.y + dy),
+    width: dragBase.width,
+    height: dragBase.height
+  });
+}
+
+function stopDrag(persist = true) {
+  dragBase = null;
+  if (!persist || !petWin || petWin.isDestroyed()) return;
+  const b = petWin.getBounds();
+  const wa = screen.getDisplayNearestPoint({ x: Math.round(b.x + b.width / 2), y: Math.round(b.y + b.height / 2) }).workArea;
+  updateSettings({ position: layout.capturePosition(b, wa) });
+}
+
+// ----------------------------------------------------------------- tray
+function buildTrayMenu() {
+  return Menu.buildFromTemplate([
+    { label: '显示/隐藏', click: () => { if (petWin && !petWin.isDestroyed()) petWin.isVisible() ? petWin.hide() : petWin.showInactive(); } },
+    { label: '设置', click: () => openSettings('general') },
+    { type: 'separator' },
+    { label: '锁定', type: 'checkbox', checked: store.load().locked, click: (item) => updateSettings({ locked: item.checked }) },
+    { type: 'separator' },
+    { label: '退出', click: () => { quitting = true; app.quit(); } }
+  ]);
+}
+
+function createTray() {
+  if (tray && !tray.isDestroyed()) return;
+  const s = store.load();
+  // Passthrough mode always keeps the tray (it's the only way to open settings then).
+  if (!s.showTray && !s.passthrough) return;
+  try {
+    const iconPath = path.join(APP_ROOT, 'assets', 'icon.png');
+    const icon = fs.existsSync(iconPath) ? nativeImage.createFromPath(iconPath).resize({ width: 32, height: 32 }) : nativeImage.createEmpty();
+    tray = new Tray(icon);
+    tray.setToolTip('Deepseek Whale Pet');
+    tray.setContextMenu(buildTrayMenu());
+    tray.on('double-click', () => openSettings('general'));
+  } catch (err) { console.warn('[tray] unavailable:', err.message); }
+}
+
+function destroyTray() {
+  if (tray && !tray.isDestroyed()) { tray.destroy(); }
+  tray = null;
+}
+
+function applyTray() {
+  const s = store.load();
+  if (s.showTray || s.passthrough) createTray();
+  else destroyTray();
+}
+
+// ----------------------------------------------------------------- ipc
+function registerIpc() {
+  ipcMain.handle('pet:get-bootstrap', () => ({ settings: store.load(), themes: THEMES, isDev: IS_DEV, platform: process.platform }));
+  ipcMain.handle('pet:open-settings', (_e, tab) => { openSettings(tab); return true; });
+  ipcMain.handle('pet:update-settings', (_e, patch) => updateSettings(patch));
+  ipcMain.handle('pet:reset-position', () => updateSettings({ position: { x: 0.86, y: 0.82 } }));
+  ipcMain.handle('pet:set-locked', (_e, locked) => updateSettings({ locked: !!locked }));
+  ipcMain.handle('pet:quit', () => { quitting = true; app.quit(); });
+  ipcMain.on('pet:drag-start', startDrag);
+  ipcMain.on('pet:drag-by', (_e, dx, dy) => dragBy(Number(dx) || 0, Number(dy) || 0));
+  ipcMain.on('pet:drag-end', () => stopDrag(true));
+  ipcMain.on('pet:set-shape', (_e, rects) => {
+    // rects are already in DIP (CSS pixels, 1:1 with the renderer's resolution-1 canvas).
+    // Electron's setShape also expects DIP, so pass them through unchanged.
+    if (!petWin || petWin.isDestroyed()) return;
+    try {
+      if (!rects || !rects.length) {
+        // Fall back to a full-window shape (a single rect covering the window).
+        const b = petWin.getBounds();
+        petWin.setShape([{ x: 0, y: 0, width: b.width, height: b.height }]);
+        return;
+      }
+      petWin.setShape(rects.map((r) => ({ x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) })));
+    } catch (err) {
+      console.warn('[set-shape]', err.message);
+    }
+  });
+
+  ipcMain.handle('settings:get', () => store.load());
+  ipcMain.handle('settings:update', (_e, patch) => updateSettings(patch));
+  ipcMain.handle('settings:reset', () => {
+    const next = store.reset();
+    applyZOrder(next.zOrder); applyGeometry(next); applyAutostart(next.autostart); applyTray();
+    broadcast('settings:changed', next);
+    return next;
+  });
+  ipcMain.handle('settings:close', () => { if (settingsWin && !settingsWin.isDestroyed()) settingsWin.hide(); });
+  ipcMain.handle('settings:minimize', () => { if (settingsWin && !settingsWin.isDestroyed()) settingsWin.minimize(); });
+  ipcMain.handle('settings:quit', () => { quitting = true; app.quit(); });
+  ipcMain.handle('settings:confirm', async (_e, opts) => {
+    const win = settingsWin && !settingsWin.isDestroyed() ? settingsWin : (petWin && !petWin.isDestroyed() ? petWin : undefined);
+    const cfg = {
+      type: 'question',
+      buttons: ['确定', '取消'],
+      defaultId: 1,
+      cancelId: 1,
+      title: opts?.title || '确认',
+      message: opts?.message || '',
+      detail: opts?.detail || ''
+    };
+    if (win) {
+      const r = await dialog.showMessageBox(win, cfg);
+      return r.response === 0;
+    }
+    const r = await dialog.showMessageBox(cfg);
+    return r.response === 0;
+  });
+  ipcMain.handle('settings:reset-position', () => {
+    updateSettings({ position: { x: 0.86, y: 0.82 } });
+    return true;
+  });
+  ipcMain.on('settings:drag-start', startSettingsDrag);
+  ipcMain.on('settings:drag-end', stopSettingsDrag);
+}
+
+let settingsDragTimer = null;
+function startSettingsDrag() {
+  if (!settingsWin || settingsDragTimer) return;
+  const base = settingsWin.getBounds();
+  const start = screen.getCursorScreenPoint();
+  settingsDragTimer = setInterval(() => {
+    if (!settingsWin || settingsWin.isDestroyed() || !win32.isLeftButtonDown()) { stopSettingsDrag(); return; }
+    const c = screen.getCursorScreenPoint();
+    settingsWin.setBounds({ ...base, x: Math.round(base.x + c.x - start.x), y: Math.round(base.y + c.y - start.y) });
+  }, 16);
+}
+function stopSettingsDrag() { if (settingsDragTimer) { clearInterval(settingsDragTimer); settingsDragTimer = null; } }
+
+// ----------------------------------------------------------------- boot
+app.whenReady().then(() => {
+  serveApp(APP_ROOT);
+  registerIpc();
+  createPetWindow();
+  applyTray();
+  startCursorLoop();
+  applyAutostart(store.load().autostart);
+});
+
+app.on('window-all-closed', (e) => { if (!quitting) e.preventDefault?.(); });
+app.on('before-quit', () => {
+  quitting = true;
+  if (cursorTimer) clearInterval(cursorTimer);
+  if (settingsDragTimer) clearInterval(settingsDragTimer);
+  if (tray) tray.destroy();
+});
+

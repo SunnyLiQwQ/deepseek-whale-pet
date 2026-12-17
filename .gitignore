@@ -1,0 +1,25 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+
+# Screenshots / dev captures
+captures/
+
+# Model assets — generated locally via `npm run prepare:model` from your own
+# copy of the free Live2D model. These files are NOT redistributed (see license).
+assets/model/
+assets/icon.png
+assets/icon.ico
+
+# OS / editor junk
+*.log
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Environment
+.env
+.env.*

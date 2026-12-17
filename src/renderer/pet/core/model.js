@@ -1,0 +1,351 @@
+// Live2D model controller: loads the model, fits it into the window, and exposes
+// high-level control (expressions / gestures / gaze) plus an alpha hit-mask used
+// for click-through on the transparent parts of the window.
+import { Application, Rectangle, RenderTexture } from 'pixi.js';
+import { Live2DModel } from 'pixi-live2d-display-lipsyncpatch/cubism4';
+import manifest from '../model-manifest.json';
+
+// Visible content bounding box in *model-local* (unscaled canvas) coordinates.
+// The moc3 canvas is 3749 x 7697; the character actually only covers this region.
+// Values were measured from the model's drawable vertex positions (see prepare-model).
+const FULL = { x: 158.98, y: 541.78, w: 3588.9, h: 6792.6 };
+
+// The HEAD/FACE region (crop around the eyes/mouth). The full body is a very tall
+// chibi figure with huge twin-tails; showing more makes the face look small and lost
+// in hair. We crop to the head+shoulders so expressions are clearly visible.
+// Measured from drawable vertices: head y=542..1920, shoulders y=1920..2600, x=684..3068.
+const HEAD = { x: 684, y: 542, w: 2384, h: 2058 };
+
+// The canvas center equals anchor (0.5, 0.5) -> pivot point.
+const PIVOT = { x: 1874.5, y: 3848.5 };
+
+// Which region the window displays. Default: head/shoulders (face clearly visible).
+// Users can switch to full-body via a setting later if desired.
+const VIEW = HEAD;
+
+export class PetModel {
+  constructor({ canvas, modelUrl }) {
+    this.canvas = canvas;
+    this.modelUrl = modelUrl;
+    this.app = null;
+    this.model = null;
+    this.ready = false;
+    this.activeGesture = null;
+    this.currentExpression = null;
+    this.hitMask = null; // { width, height, alpha: Uint8Array }
+    this._scale = 1;
+    this._position = { x: 0, y: 0 };
+    this.expressions = (manifest.expressions || []).map((e) => e.id);
+    this.gestures = manifest.gestures || {};
+    this.motions = manifest.motions || [];
+    // When true, ALL expressions are forced back to the default (neutral) face.
+    // Useful for diagnosing model issues: turns off every expression/gesture hold.
+    this.lockDefaultExpression = false;
+  }
+
+  async init() {
+    // Render at the physical pixel density (DPR) so the model is sharp on HiDPI screens.
+    // Pixi keeps `app.screen` in CSS pixels even when resolution > 1 (the canvas backing
+    // store becomes width*resolution), so pointer/cursor coordinates stay CSS-based.
+    const dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
+    const app = new Application({
+      view: this.canvas,
+      backgroundAlpha: 0,
+      antialias: true,
+      resolution: dpr,
+      autoDensity: true,
+      powerPreference: 'high-performance'
+    });
+    this.app = app;
+    this._resize();
+
+    const model = await Live2DModel.from(this.modelUrl, {
+      autoInteract: false,   // we drive focus / hit-testing ourselves
+      autoUpdate: true,
+      ticker: app.ticker,    // update the model on the same ticker that renders it
+      // Point the library's auto-idle at a group that doesn't exist, so it never
+      // auto-loops the model's own idle motions. The resting state is just standing
+      // and watching the cursor; explicit actions are played via playMotion() using
+      // the real "idle"/"gesture" definitions below.
+      idleMotionGroup: '__noop__',
+      motionPreload: 'NONE',
+    });
+    this.model = model;
+    app.stage.addChild(model);
+
+    model.anchor.set(0.5, 0.5); // pivot at the canvas center
+
+    // CRITICAL: this model uses 49 clipping masks, but Cubism's fast mask mode supports
+    // at most 36. When the count is exceeded the library logs "not supported mask count"
+    // and silently disables EVERY clipping mask, so masked layers (mouth interior, blush,
+    // face shadows, etc.) are drawn unclipped -> the face looks bloated / "double-faced".
+    // High-precision mask mode has no mask-count limit; enable it.
+    const internal = model.internalModel;
+    if (internal && internal.renderer && typeof internal.renderer.useHighPrecisionMask === 'function') {
+      internal.renderer.useHighPrecisionMask(true);
+    }
+
+    // Add a subtle body sway that follows the gaze. The library's own focus code only
+    // nudges the body a little, so the character reads as "only eyes move". We drive the
+    // torso/shoulder angle parameters from the (already-interpolated) focus controller
+    // value every frame, so the body leans gently in the direction the character looks.
+    internal.on('beforeModelUpdate', () => {
+      const core = internal.coreModel;
+      const x = internal.focusController.x; // interpolated, in [-1, 1]
+      const y = internal.focusController.y;
+      const sway = 6;                       // degrees of torso lean at full gaze
+      core.addParameterValueById('ParamBodyAngleX', x * sway, 1);
+      core.addParameterValueById('ParamBodyAngleY', y * sway * 0.6, 1);
+      core.addParameterValueById('ParamBodyAngleZ', x * sway * 0.3, 1);
+      core.addParameterValueById('ParamAngleX', x * sway * 0.4, 1);
+      core.addParameterValueById('ParamAngleY', y * sway * 0.4, 1);
+    });
+
+    // The model's default state has a visible "ahoge" (ArtMesh3, a tuft of hair that
+    // sticks up from the top of the head). The reference art does not have it, and it
+    // reads as a modeling error, so we force that drawable's opacity to 0 every frame
+    // (after coreModel.update recomputes opacities, before it is drawn).
+    this._hideDrawables(model, ['ArtMesh3']);
+
+    this.fit();
+
+    if (typeof ResizeObserver !== 'undefined') {
+      this._ro = new ResizeObserver(() => {
+        this._resize();
+        this.fit();
+        // The window shape is derived from the alpha mask, so it must be rebuilt when
+        // the window size changes (otherwise the shape no longer matches the model).
+        this._scheduleMaskRebuild();
+      });
+      this._ro.observe(this.canvas.parentElement);
+    } else {
+      window.addEventListener('resize', () => { this._resize(); this.fit(); this._scheduleMaskRebuild(); });
+    }
+
+    // Build the alpha hit-mask once the first frame has been drawn.
+    app.ticker.addOnce(() => this.buildHitMask());
+    this.ready = true;
+    return this;
+  }
+
+  /** Called after a resize rebuilds the hit mask. */
+  _scheduleMaskRebuild() {
+    if (this._maskRaf) cancelAnimationFrame(this._maskRaf);
+    this._maskRaf = requestAnimationFrame(() => {
+      this._maskRaf = null;
+      this.buildHitMask();
+    });
+  }
+
+  /** Sync the renderer/canvas to the window's CSS pixel size. */
+  _resize() {
+    const parent = this.canvas.parentElement;
+    const w = Math.max(1, parent.clientWidth || window.innerWidth);
+    const h = Math.max(1, parent.clientHeight || window.innerHeight);
+    this.canvas.style.width = w + 'px';
+    this.canvas.style.height = h + 'px';
+    this.app.renderer.resize(w, h);
+  }
+
+  /**
+   * Force a set of drawables (by id) to opacity 0 every frame. Drawable opacity is
+   * recomputed inside coreModel.update(), so we patch that method to zero our targets
+   * right after it runs (and before the model is drawn).
+   */
+  _hideDrawables(model, ids) {
+    const core = model.internalModel.coreModel;
+    const raw = core.getModel();
+    const dids = Array.from(raw.drawables.ids);
+    const idxs = ids.map((id) => dids.indexOf(id)).filter((i) => i >= 0);
+    if (!idxs.length) return;
+    const opacities = raw.drawables.opacities;
+    const origUpdate = core.update.bind(core);
+    core.update = () => {
+      origUpdate();
+      for (const i of idxs) opacities[i] = 0;
+    };
+  }
+
+  /**
+   * Fit the visible region (head/shoulders) into the window, centered.
+   * All coordinates here are CSS pixels (Pixi resolution is 1).
+   */
+  fit() {
+    const app = this.app;
+    if (!app || !this.model) return;
+    const W = app.screen.width;
+    const H = app.screen.height;
+    if (W <= 0 || H <= 0) return;
+    const s = Math.min((W * 0.94) / VIEW.w, (H * 0.94) / VIEW.h);
+    this.model.scale.set(s);
+    const tx = W / 2;
+    const ty = H * 0.5;
+    const cx = VIEW.x + VIEW.w / 2;
+    const cy = VIEW.y + VIEW.h / 2;
+    const modelX = tx - (cx - PIVOT.x) * s;
+    const modelY = ty - (cy - PIVOT.y) * s;
+    this.model.x = modelX;
+    this.model.y = modelY;
+    this._scale = s;
+    this._position = { x: modelX, y: modelY };
+  }
+
+  /** Convert a window-pixel coordinate into model-local (canvas) coordinates. */
+  toLocal(px, py) {
+    return {
+      x: (px - this._position.x) / this._scale + PIVOT.x,
+      y: (py - this._position.y) / this._scale + PIVOT.y
+    };
+  }
+
+  /**
+   * Render the model to a window-sized offscreen texture and read back an alpha mask
+   * used for hit-testing (the moc3 has no HitAreas). The mask is in WINDOW CSS pixels,
+   * so isOpaqueAt and toShapeRects map 1:1 to the window.
+   *
+   * We render the whole stage (no `region` crop) to avoid corrupting Live2D clipping
+   * masks, at the window's current CSS size.
+   */
+  buildHitMask() {
+    if (!this.app || !this.model) return;
+    try {
+      // Render the whole stage into a CSS-pixel-sized texture (resolution 1) so the
+      // mask is 1:1 with window CSS pixels, regardless of the renderer DPR. No `region`
+      // crop (preserves Live2D clipping masks).
+      const renderer = this.app.renderer;
+      const W = this.app.screen.width;
+      const H = this.app.screen.height;
+      const rt = RenderTexture.create({ width: W, height: H, resolution: 1 });
+      renderer.render(this.app.stage, { renderTexture: rt });
+      const pixels = renderer.extract.pixels(rt);
+      const alpha = new Uint8Array(W * H);
+      for (let i = 0; i < W * H; i++) {
+        alpha[i] = pixels[i * 4 + 3];
+      }
+      this.hitMask = { width: W, height: H, alpha };
+      rt.destroy(true);
+    } catch (err) {
+      console.warn('[model] hit-mask build failed:', err.message);
+      this.hitMask = null;
+    }
+  }
+
+  /**
+   * Alpha test at a window-pixel coordinate. Returns true if the pixel is on the
+   * character (opaque enough to interact with).
+   */
+  isOpaqueAt(px, py) {
+    const mask = this.hitMask;
+    if (!mask) return false;
+    const gx = Math.floor(px);
+    const gy = Math.floor(py);
+    if (gx < 0 || gy < 0 || gx >= mask.width || gy >= mask.height) return false;
+    return mask.alpha[gy * mask.width + gx] > 24;
+  }
+
+  /**
+   * Return the window shape as a single bounding rectangle of all opaque pixels.
+   * A single rect avoids the visible "transparent halo"/gaps that a multi-rect
+   * outline approximation produces during motion, at the cost of including some
+   * transparent margin around the character (which is fine for a desktop pet).
+   */
+  toShapeRects() {
+    const mask = this.hitMask;
+    if (!mask) return [];
+    const { width: mw, height: mh } = mask;
+    let minX = mw, minY = mh, maxX = -1, maxY = -1;
+    for (let y = 0; y < mh; y++) {
+      for (let x = 0; x < mw; x++) {
+        if (mask.alpha[y * mw + x] > 24) {
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+    if (maxX < 0 || maxY < 0) return [];
+    // Slight inset so a single antialiased row/column doesn't clip the visible edge.
+    const pad = 1;
+    const x = Math.max(0, minX - pad);
+    const y = Math.max(0, minY - pad);
+    const w = Math.min(mw, maxX + pad) - x;
+    const h = Math.min(mh, maxY + pad) - y;
+    return [{ x, y, width: w, height: h }];
+  }
+
+  /**
+   * Aim the eyes/head toward a point in window CSS pixels. The offset from the window
+   * centre is normalised to [-1, 1] (the range the Cubism focus controller expects), so
+   * gaze follows the cursor proportionally instead of snapping to the maximum.
+   */
+  focusAt(px, py) {
+    if (!this.model) return;
+    const W = this.app.screen.width;
+    const H = this.app.screen.height;
+    const gain = 1.6;
+    const nx = Math.max(-1, Math.min(1, ((px - W / 2) / (W / 2)) * gain));
+    const ny = Math.max(-1, Math.min(1, (-(py - H / 2) / (H / 2)) * gain));
+    this.model.internalModel.focusController.focus(nx, ny);
+  }
+
+  /** Look straight ahead / neutral. */
+  lookNeutral() {
+    if (!this.model) return;
+    this.model.internalModel.focusController.focus(0, 0);
+  }
+
+  /** Set (name) or clear (null) a persistent expression. */
+  async setExpression(name) {
+    if (!this.model) return false;
+    // When locked to default, reject any named expression (keep the neutral face).
+    if (this.lockDefaultExpression && name) {
+      this.model.internalModel.motionManager.expressionManager?.resetExpression();
+      this.currentExpression = null;
+      return true;
+    }
+    this.currentExpression = name || null;
+    const mgr = this.model.internalModel.motionManager.expressionManager;
+    if (!name) { mgr?.resetExpression(); return true; }
+    return this.model.expression(name);
+  }
+
+  /** Play a named motion (manifest id) at FORCE priority. */
+  playMotion(id, priority = 3) {
+    if (!this.model) return Promise.resolve(false);
+    const meta = this.motions.find((m) => m.id === id);
+    if (!meta) return Promise.resolve(false);
+    const defs = this.model.internalModel.motionManager.definitions[meta.group];
+    if (!defs) return Promise.resolve(false);
+    const index = defs.findIndex((d) => d.Name === id || (d.File && d.File.endsWith(id + '.motion3.json')));
+    if (index < 0) return Promise.resolve(false);
+    return this.model.motion(meta.group, index, priority);
+  }
+
+  /** Play a random idle motion (the "idle" group: IDLE / 脱捕). */
+  playRandomIdle() {
+    if (!this.model) return Promise.resolve(false);
+    const mgr = this.model.internalModel.motionManager;
+    if (!mgr) return Promise.resolve(false);
+    return mgr.startRandomMotion('idle', 1);
+  }
+
+  /** Toggle a gesture (举手 / 竖手指 / 狗尾草). */
+  async setGesture(name, enabled) {
+    const g = this.gestures[name];
+    if (!g) return;
+    const motionId = enabled ? g.on : g.off;
+    if (!motionId) return;
+    this.activeGesture = enabled ? name : null;
+    await this.playMotion(motionId, 3);
+    const mgr = this.model.internalModel.motionManager.expressionManager;
+    // When locked to default, skip the hold expression entirely.
+    if (enabled && g.hold && !this.lockDefaultExpression) await this.model.expression(g.hold);
+    else if (!enabled || this.lockDefaultExpression) mgr?.resetExpression();
+  }
+
+  destroy() {
+    this._ro?.disconnect();
+    this.app?.destroy(true, { children: true, texture: true, baseTexture: true });
+  }
+}

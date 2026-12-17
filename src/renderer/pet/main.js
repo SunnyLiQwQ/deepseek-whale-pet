@@ -1,0 +1,242 @@
+// Pet renderer entry point.
+import { PetModel } from './core/model.js';
+import { BehaviorController } from './behaviors/behavior.js';
+import { pickReaction } from './behaviors/reactions.js';
+import { Sidebar } from './ui/sidebar.js';
+import { Bubble } from './ui/bubble.js';
+import manifest from './model-manifest.json';
+
+const canvas = document.getElementById('stage');
+const root = document.getElementById('app');
+
+// Model assets are served from the project root by the `pet://` protocol.
+const modelUrl = `${location.origin}/assets/model/${manifest.modelFile}`;
+const model = new PetModel({ canvas, modelUrl });
+// Reactions are enabled now that the model renders correctly. Set this to true only
+// for a diagnostic neutral-face check.
+model.lockDefaultExpression = false;
+const behavior = new BehaviorController(model);
+const sidebar = new Sidebar({
+  container: root,
+  isLocked: false,
+  zOrder: 0,
+  onAction: (action) => handleAction(action),
+  onVisibilityChange: () => updateShape()
+});
+const bubble = new Bubble(document.getElementById('bubble'), {
+  onShow: () => updateShape(),
+  onHide: () => updateShape()
+});
+
+let settings = null;
+let themes = null;
+let hovered = false;
+let dragging = false;
+let pointerDownPos = null;
+
+// Apply the sidebar/bubble theme (CSS variables on :root).
+function applyTheme(themeId, themes) {
+  const t = themes && themes[themeId] && themes[themeId].sidebar;
+  if (!t) return;
+  const root = document.documentElement.style;
+  for (const [k, v] of Object.entries(t)) {
+    if (v !== undefined) root.setProperty('--' + k, v);
+  }
+}
+
+// Click-through is handled by trimming the WINDOW SHAPE to the character outline
+// (Electron setShape), so transparent regions are not part of the window at all and
+// clicks pass through naturally. We no longer toggle setIgnoreMouseEvents — that was
+// the source of the "can't drag / sidebar unresponsive" bugs.
+
+// Recompute and push the window shape = character outline (+ sidebar and bubble when
+// visible). Anything not in the shape is not clickable AND not displayed, so overlays
+// must be added here too.
+function updateShape() {
+  if (!model.ready) return;
+  const rects = model.toShapeRects();
+  if (sidebar.visible) {
+    const r = sidebar.screenRect();
+    if (r.width > 0) rects.push({ x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) });
+  }
+  if (bubble.visible) {
+    const r = bubble.layoutRect();
+    // Generous padding: the .show transition slides the bubble up by 6px, so the
+    // shape must cover the pre-transition position too.
+    if (r.width > 0) rects.push({ x: Math.round(r.x - 10), y: Math.round(r.y - 10), width: Math.round(r.width + 20), height: Math.round(r.height + 22) });
+  }
+  // Only push if we actually have rects; otherwise keep the window's default full shape.
+  if (rects.length) window.pet.setShape(rects);
+}
+
+// Called from cursor poll: drives gaze (always) and sidebar show/hide (unless in
+// passthrough mode, where the sidebar must never appear).
+function updateHover(c) {
+  const px = (c.nx * 0.5 + 0.5) * c.windowW;
+  const py = (c.ny * 0.5 + 0.5) * c.windowH;
+  const onPet = model.ready && model.isOpaqueAt(px, py);
+
+  // In passthrough mode the pet never reacts to the mouse: no sidebar, no hover state.
+  if (settings && settings.passthrough) {
+    if (hovered) { hovered = false; sidebar.hide(); }
+    return;
+  }
+
+  const r = sidebar.rectWithPadding(10);
+  const sideRect = { x: r.x + c.windowX, y: r.y + c.windowY, width: r.width, height: r.height };
+  const onSidebar = sidebar.visible && pointInRect(c.x, c.y, sideRect);
+
+  if (onPet) {
+    if (!hovered) { hovered = true; sidebar.show(); updateShape(); }
+  } else if (onSidebar) {
+    if (!hovered) { hovered = true; sidebar.show(); updateShape(); }
+    else sidebar.show(); // re-assert (cancel pending hide)
+  } else if (hovered) {
+    hovered = false;
+    sidebar.scheduleHide();
+  }
+}
+
+function pointInRect(x, y, r) {
+  return r && x >= r.x && x <= r.x + r.width && y >= r.y && y <= r.y + r.height;
+}
+
+// ---------------------------------------------------------------- bootstrap
+async function bootstrap() {
+  const boot = await window.pet.getBootstrap();
+  settings = boot.settings;
+  themes = boot.themes;
+  applyTheme(settings.theme, themes);
+  behavior.applySettings(settings);
+  sidebar.applySettings(settings);
+
+  window.pet.onSettings((s) => {
+    settings = s;
+    applyTheme(settings.theme, themes);
+    behavior.applySettings(s);
+    sidebar.applySettings(s);
+    updateShape();
+  });
+  window.pet.onCursor((c) => {
+    behavior.onCursor(c);
+    updateHover(c);
+  });
+
+  try {
+    await model.init();
+    model.lookNeutral();
+    // No initial idle motion: the resting state is just standing and watching the
+    // cursor. Idle actions play on the behavior timer (default every ~45s).
+    root.classList.add('ready');
+    document.getElementById('loading').style.display = 'none';
+    // Trim the window to the character outline once the hit-mask is built.
+    setTimeout(() => updateShape(), 200);
+  } catch (err) {
+    console.error('[pet] model load failed:', err);
+    document.getElementById('loading').textContent = '模型加载失败: ' + (err && err.message ? err.message : err);
+  }
+}
+
+// ---------------------------------------------------------------- interaction
+function handleAction(action) {
+  switch (action) {
+    case 'lock':
+      window.pet.setLocked(!settings.locked);
+      break;
+    case 'top':
+      window.pet.updateSettings({ zOrder: 2 });
+      break;
+    case 'normal':
+      window.pet.updateSettings({ zOrder: 1 });
+      break;
+    case 'bottom':
+      window.pet.updateSettings({ zOrder: 0 });
+      break;
+    case 'settings':
+      window.pet.openSettings('general');
+      break;
+    case 'quit':
+      window.pet.quit();
+      break;
+  }
+}
+
+// pointerDownPos holds SCREEN coordinates; the window is moved by the ABSOLUTE
+// screen delta (screenX - downScreenX). This is stable: screenX does not shift as the
+// window moves (unlike clientX, which caused feedback oscillation / jitter).
+// All three handlers are window-level for robustness (the canvas fills the window).
+
+window.addEventListener('pointerdown', (e) => {
+  if (e.button !== 0) return;
+  if (settings && settings.passthrough) return;
+  if (e.target && e.target.closest && e.target.closest('#sidebar')) return;
+  if (!model.isOpaqueAt(e.clientX, e.clientY)) return;
+  pointerDownPos = { x: e.screenX, y: e.screenY, t: Date.now() };
+  dragging = false;
+  window.pet.dragStart();
+});
+
+// Use window-level listeners for move/up so dragging continues even if the pointer
+// leaves the canvas (and works robustly across synthetic + real input).
+window.addEventListener('pointermove', (e) => {
+  // Passthrough mode: never react to the mouse (no sidebar, no drag). Gaze is still
+  // driven by the main-process cursor poll, not this event.
+  if (settings && settings.passthrough) {
+    if (hovered) { hovered = false; sidebar.hide(); }
+    return;
+  }
+  const onPet = model.isOpaqueAt(e.clientX, e.clientY);
+  if (onPet !== hovered) {
+    hovered = onPet;
+    if (onPet) { sidebar.show(); updateShape(); }
+    else sidebar.scheduleHide();
+  }
+  if (pointerDownPos && !settings.locked) {
+    const dx = e.screenX - pointerDownPos.x;
+    const dy = e.screenY - pointerDownPos.y;
+    if (!dragging && Math.hypot(dx, dy) > 4) {
+      dragging = true;
+    }
+    if (dragging) {
+      // Absolute screen-space delta (no feedback: screenX is window-independent).
+      window.pet.dragBy(dx, dy);
+    }
+  }
+});
+
+window.addEventListener('pointerup', (e) => {
+  if (e.button !== 0) return;
+  if (settings && settings.passthrough) { pointerDownPos = null; dragging = false; return; }
+  // Only clicks that started on the pet itself trigger a reaction (not sidebar clicks
+  // or clicks on empty window area).
+  if (!pointerDownPos && !dragging) return;
+  const wasDrag = dragging;
+  const moved = pointerDownPos ? Math.hypot(e.screenX - pointerDownPos.x, e.screenY - pointerDownPos.y) > 4 : false;
+  pointerDownPos = null;
+  if (wasDrag || moved) {
+    dragging = false;
+    window.pet.dragEnd();
+    return;
+  }
+  // it was a click -> reaction
+  onClick();
+});
+
+canvas.addEventListener('contextmenu', (e) => {
+  e.preventDefault();
+  if (settings && settings.passthrough) return;
+  if (!settings || settings.rightClickSettings === false) return;
+  if (model.isOpaqueAt(e.clientX, e.clientY)) {
+    window.pet.openSettings('general');
+  }
+});
+
+function onClick() {
+  const reaction = pickReaction();
+  behavior.react();
+  if (reaction.expression) model.setExpression(reaction.expression);
+  if (settings.bubbles) bubble.say(reaction.text, reaction.holdMs);
+  setTimeout(() => model.setExpression(null), reaction.holdMs);
+}
+
+bootstrap();

@@ -1,0 +1,159 @@
+# Deepseek Whale Pet
+
+> 本桌宠基本由 DeepSeek V4 Pro 制作
+
+一个基于 **Electron + PixiJS + Live2D Cubism** 的 Windows 桌面宠物。角色是「大肥鱼」——
+DeepSeek 的 Q 版蓝发少女形象，安静地待在屏幕角落，陪你工作。
+
+## 功能
+
+- 🖥️ 无边框透明窗口，常驻桌面，不占任务栏（由系统托盘管理）。
+- 🐟 鼠标移到身上时淡入一个极简侧栏（锁定 / 置顶 / 普通 / 置底 / 设置 / 退出），移开后自动隐藏。
+- 🔒 **锁定窗口**：锁定时不可拖动；解锁后可按住左键拖到任意位置（位置会被记住）。
+- 📶 **窗口层级**：最顶部 / 普通层级 / 最底部。
+- 👻 **隐身模式**：只显示、不响应任何鼠标操作，鼠标会穿透到后面的窗口，桌宠只跟随光标。
+- 😊 **左键点击**：随机可爱表情 + 台词气泡 + 轻微挤压回弹。
+- 🖱️ **右键点击**：打开设置（可在设置中关闭）。
+- 👀 **光标跟随**：眼睛和身体会自然跟随鼠标。
+- 💤 **待机小动作**：可多选的动作列表（小表演 / 举手 / 狗尾巴草 / 竖手指），间隔可调。
+- 🎨 **主题切换**：黑色 / 白色 / 米白色 / 浅蓝色 / 淡粉色 / 淡绿色，设置窗口与侧栏同步换色。
+- ⚙️ 完整的设置窗口，所有选项即时生效、自动持久化。
+
+## 环境要求
+
+- **Windows**（窗口层级 / 点击穿透依赖 Win32 API）
+- **Node.js ≥ 18**（含 npm）
+- **Git**（仅 clone 仓库时需要）
+
+## 快速开始
+
+### 1. 获取代码
+
+```powershell
+# 方式一：clone 仓库（推荐）
+git clone <你的仓库地址>
+cd deepseek-whale-pet
+
+# 方式二：直接解压下载的 zip，进入项目目录
+```
+
+### 2. 安装依赖
+
+```powershell
+npm install
+```
+
+> 若 Electron 下载缓慢/失败，用 `ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm install` 跳过。
+
+### 3. 准备模型资源（必需，一次性）
+
+模型为**免费配布**模型，出于许可要求**不随仓库分发**。请先从作者处获取模型
+（原画及拆分：**神宫凉子**，B 站搜索「神宫凉子」进入主页获取；Live2D 建模：霓虹猫_NeonNeko），
+解压后得到包含 `大肥鱼.model3.json`、`大肥鱼.moc3` 等的模型目录，然后运行：
+
+```powershell
+# PowerShell
+# 默认按 ..\DeepSeekLive2D\DeepSeek 查找（即项目父目录下的 DeepSeekLive2D\DeepSeek）
+npm run prepare:model
+
+# 若模型目录在其它位置，用环境变量指定：
+$env:LIVE2D_SOURCE = "D:\path\to\DeepSeek"
+npm run prepare:model
+```
+
+`prepare:model` 会把模型资源复制到 `assets/model/` 并生成托盘图标（`assets/icon.*`）。
+模型资源较大（约 60 MB）。
+
+### 4. 启动
+
+- **双击 `start.bat`**（最简单，会自动构建并启动），或：
+- 命令行：`npm start`
+
+启动后桌宠会出现在屏幕右下角。托盘图标可显示/隐藏、打开设置、锁定、退出。
+
+## 常见问题
+
+- **启动后没窗口**：多半是 `ELECTRON_RUN_AS_NODE=1` 导致 Electron 以纯 Node 模式运行，请先清除：
+  ```powershell
+  Remove-Item Env:ELECTRON_RUN_AS_NODE -ErrorAction SilentlyContinue
+  ```
+- **提示「模型源未找到」**：未下载模型，或 `LIVE2D_SOURCE` 路径不对，见「准备模型资源」。
+- **桌宠空白、看不到角色**：模型未生成，请运行 `npm run prepare:model`。
+- **托盘图标空白**：`assets/icon.png` 未生成，运行 `npm run prepare:model` 即可。
+- **Electron 下载慢/失败**：`ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm install` 跳过（Electron 已预置在依赖中）。
+- **依赖缺失报错（cannot find module）**：未运行 `npm install`。
+
+## 项目结构
+
+```
+deepseek-whale-pet/
+├─ src/
+│  ├─ main/               # 主进程（CommonJS）
+│  │  ├─ main.cjs         #   入口：窗口/托盘/IPC/拖拽/光标轮询/层级
+│  │  ├─ layout.cjs       #   窗口几何（纯函数）
+│  │  ├─ win32.cjs        #   Win32 原生层级/光标/点击穿透（koffi）
+│  │  ├─ protocol.cjs     #   pet:// 自定义协议
+│  │  └─ settings-store.cjs  # 设置持久化
+│  ├─ preload/            # 预加载脚本（contextBridge 暴露 IPC）
+│  ├─ renderer/
+│  │  ├─ pet/             # 桌宠渲染层
+│  │  │  ├─ core/model.js #   Live2D 加载、适配、表情/手势/命中蒙版
+│  │  │  ├─ behaviors/    #   待机、反应、光标跟随
+│  │  │  ├─ ui/           #   侧栏、气泡
+│  │  │  └─ model-manifest.json
+│  │  └─ settings/        # 设置窗口渲染层
+│  └─ shared/settings.cjs # 默认设置、主题、文案
+├─ resources/vendor/      # Live2D Cubism Core 运行时（官方，可再分发）
+├─ docs/licenses/         # 模型/PSD 使用规范与署名
+├─ scripts/               # prepare-model / build / check
+└─ test/                  # 单元测试
+```
+
+## 如何扩展
+
+- **加点击反应**：编辑 `src/renderer/pet/behaviors/reactions.js`，往 `reactions` 数组 push 一项：
+  ```js
+  { weight: 2, expression: '爱心眼', text: '♡', holdMs: 1500 }
+  ```
+- **加待机动作**：编辑 `src/renderer/pet/behaviors/behavior.js` 的 `_pickAction()`；手势用 `model.setGesture(name, true/false)`。
+- **加侧栏按钮**：在 `src/renderer/pet/index.html` 的 `#sidebar` 加 `<button data-action="...">`，并在 `main.js` 的 `handleAction()` 加分支。
+- **加设置项**：在 `src/shared/settings.cjs` 加字段 → 设置窗口加控件 → `settings-store.cjs` 的 `normalize()` 加 clamp（如需）→ `main.cjs` 加即时生效逻辑（如需）。
+- **加主题**：在 `src/shared/settings.cjs` 的 `THEMES` 里加一套（含 `settings` 与 `sidebar` 两套 CSS 变量）。
+
+## 模型与许可（重要）
+
+角色模型 **DeepSeek-chan（大肥鱼）** 为**免费配布**模型：
+
+- **模型**：DeepSeek-chan（大肥鱼）
+- **原画及拆分**：神宫凉子
+- **Live2D 建模**：霓虹猫_NeonNeko
+
+**允许**：个人使用、直播/视频内容创作、参数调整、个人二次创作。
+
+**禁止**：二次销售、擅自重新分发完整模型或 PSD、冒充原作者、虚假来源宣传。
+
+完整规范见 [`docs/licenses/live2d-model-notice.txt`](docs/licenses/live2d-model-notice.txt) 与
+[`docs/licenses/psd-notice.txt`](docs/licenses/psd-notice.txt)。
+
+> ⚠️ 因此本仓库**不包含**模型文件（.moc3 / 纹理 / 表情 / 动作）与图标，它们由
+> [`scripts/prepare-model.mjs`](scripts/prepare-model.mjs) 从你本地已有的模型源生成，仅用于本地运行。
+
+### 第三方组件许可
+
+- **Live2D Cubism Core**（`resources/vendor/live2dcubismcore.min.js`）：© Live2D Inc.，作为可再分发代码分发，头部许可注释已保留。
+- **pixi-live2d-display-lipsyncpatch**（MIT）、**PixiJS**（MIT）、**Electron**（MIT）、**koffi**（MIT）、**esbuild**（MIT）、**sharp**（Apache-2.0）。
+
+## 开发
+
+```powershell
+npm run lint          # 检查资源/结构完整性
+npm test              # 单元测试
+npm run dev           # 构建 + 启动（带 sourcemap）
+```
+
+## 已知限制
+
+- 仅支持 Windows；其它平台会优雅降级为普通窗口。
+- 桌宠主窗口不抢焦点，不会打断键盘输入。
+- 默认显示上半身（头部+肩）；如需全身，可调整 `core/model.js` 里的 `HEAD`/`VIEW` 常量。
+- 「最底部」会沉到所有窗口之下，可能被其它窗口完全遮挡；如需交互请切回「最顶部」或「普通层级」。

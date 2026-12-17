@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>Deepseek Whale Pet · 设置</title>
+  <style>
+    :root {
+      --bg: #f5f6f9; --panel: #ffffff; --panel2: #f0f2f7;
+      --border: #e2e6ee; --text: #1f2430; --muted: #6b7280;
+      --accent: #6c5ce7; --accent2: #0aa2a5; --danger: #e5484d;
+      --accent-soft: rgba(108,92,231,0.10);
+      --danger-text: #d13438;
+      --toggle-off: #c6ccd8;
+    }
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; background: var(--bg); color: var(--text);
+      font-family: "Segoe UI", "Microsoft YaHei", system-ui, sans-serif; overflow: hidden; }
+    #app { display: flex; flex-direction: column; height: 100%; }
+
+    /* title bar */
+    #titlebar {
+      display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 8px 0 14px;
+      background: var(--panel); border-bottom: 1px solid var(--border);
+      -webkit-app-region: drag; flex-shrink: 0;
+    }
+    #titlebar .title { font-size: 13px; font-weight: 600; flex: 1; }
+    #titlebar button { -webkit-app-region: no-drag; width: 30px; height: 30px; border: none;
+      border-radius: 8px; background: transparent; color: var(--muted); cursor: pointer; font-size: 13px; }
+    #titlebar button:hover { background: rgba(0,0,0,0.06); color: var(--text); }
+    #titlebar button.close:hover { background: var(--danger); color: #fff; }
+
+    /* body */
+    #body { flex: 1; overflow-y: auto; padding: 16px 18px 24px; }
+    section { margin-bottom: 22px; }
+    h2 { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: none; letter-spacing: 0.4px; margin-bottom: 10px; }
+    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 14px; }
+
+    /* z-order cards */
+    .zgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .zcard { border: 1px solid var(--border); background: var(--panel2); border-radius: 10px;
+      padding: 10px; cursor: pointer; transition: border-color 0.12s, background 0.12s; }
+    .zcard:hover { border-color: var(--accent); }
+    .zcard.sel { border-color: var(--accent); background: var(--accent-soft); }
+    .zcard .lab { font-size: 13px; font-weight: 600; margin-bottom: 4px; }
+    .zcard .desc { font-size: 11px; color: var(--muted); line-height: 1.4; }
+
+    /* rows */
+    .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; }
+    .row + .row { border-top: 1px solid var(--border); }
+    .row .lab { font-size: 13px; }
+    .row .sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+    .row input[type="range"] { width: 160px; accent-color: var(--accent); }
+    .row .val { width: 40px; text-align: right; font-size: 12px; color: var(--muted); }
+
+    /* toggle */
+    .toggle { position: relative; width: 42px; height: 24px; flex-shrink: 0; }
+    .toggle input { opacity: 0; width: 0; height: 0; }
+    .toggle .sl { position: absolute; inset: 0; background: var(--toggle-off); border-radius: 12px; cursor: pointer; transition: 0.15s; }
+    .toggle .sl::before { content: ""; position: absolute; width: 18px; height: 18px; left: 3px; top: 3px;
+      background: #fff; border-radius: 50%; transition: 0.15s; }
+    .toggle input:checked + .sl { background: var(--accent); }
+    .toggle input:checked + .sl::before { transform: translateX(18px); }
+
+    /* multi-select action chips */
+    .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+    .chip { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px;
+      border: 1px solid var(--border); background: var(--panel2); border-radius: 999px;
+      cursor: pointer; font-size: 12px; user-select: none; transition: border-color 0.12s, background 0.12s, color 0.12s; }
+    .chip:hover { border-color: var(--accent); }
+    .chip.on { border-color: var(--accent); background: var(--accent-soft); color: var(--text); }
+
+    /* number input */
+    .row input[type="number"] { width: 64px; padding: 5px 8px; border: 1px solid var(--border);
+      border-radius: 8px; background: var(--panel2); color: var(--text); font-size: 13px; text-align: center; }
+    .row input[type="number"]:focus { outline: none; border-color: var(--accent); }
+    .row .suffix { font-size: 12px; color: var(--muted); }
+
+    /* select */
+    .row select { padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px;
+      background: var(--panel2); color: var(--text); font-size: 13px; cursor: pointer; min-width: 96px; }
+    .row select:focus { outline: none; border-color: var(--accent); }
+
+    /* buttons */
+    .actions { display: flex; gap: 10px; }
+    button.btn { padding: 8px 16px; border: 1px solid var(--border); background: var(--panel2);
+      color: var(--text); border-radius: 8px; cursor: pointer; font-size: 13px; }
+    button.btn:hover { border-color: var(--accent); }
+    button.btn.danger { color: var(--danger-text); }
+    button.btn.danger:hover { border-color: var(--danger); color: var(--danger-text); }
+
+    /* attribution */
+    .credit { font-size: 11px; color: var(--muted); line-height: 1.7; }
+    .credit a { color: var(--accent2); text-decoration: none; }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <div id="titlebar">
+      <span class="title">Deepseek Whale Pet · 设置</span>
+      <button id="btn-min" title="最小化">—</button>
+      <button id="btn-close" class="close" title="关闭">✕</button>
+    </div>
+    <div id="body">
+      <section>
+        <h2>窗口层级</h2>
+        <div class="zgrid" id="zorder">
+          <div class="zcard" data-z="2"><div class="lab">最顶部</div><div class="desc">始终浮在其他窗口上方</div></div>
+          <div class="zcard" data-z="1"><div class="lab">普通层级</div><div class="desc">和普通窗口一样叠放</div></div>
+          <div class="zcard" data-z="0"><div class="lab">最底部</div><div class="desc">待在桌面底层，不挡工作</div></div>
+        </div>
+      </section>
+
+      <section>
+        <h2>窗口行为</h2>
+        <div class="card">
+          <div class="row">
+            <div><div class="lab">锁定窗口（不可拖动）</div><div class="sub">锁定时桌宠固定在当前位置</div></div>
+            <label class="toggle"><input type="checkbox" id="locked" /><span class="sl"></span></label>
+          </div>
+          <div class="row">
+            <div><div class="lab">窗口大小</div><div class="sub">调整桌宠整体尺寸</div></div>
+            <input type="range" id="scale" min="0.45" max="1.8" step="0.01" />
+            <span class="val" id="scale-val">90%</span>
+          </div>
+          <div class="row">
+            <div><div class="lab">悬停显示侧栏</div><div class="sub">鼠标移到桌宠上时显示快捷按钮</div></div>
+            <label class="toggle"><input type="checkbox" id="sidebar" /><span class="sl"></span></label>
+          </div>
+          <div class="row">
+            <div><div class="lab">右键打开设置</div><div class="sub">右键桌宠时打开设置窗口</div></div>
+            <label class="toggle"><input type="checkbox" id="rightclick" /><span class="sl"></span></label>
+          </div>
+          <div class="row">
+            <div><div class="lab">隐身模式</div><div class="sub">桌宠只显示、不响应任何鼠标操作，只跟随光标</div></div>
+            <label class="toggle"><input type="checkbox" id="passthrough" /><span class="sl"></span></label>
+          </div>
+        </div>
+      </section>
+
+      <section>
+        <h2>待机与反应</h2>
+        <div class="card">
+          <div class="row">
+            <div><div class="lab">光标跟随</div><div class="sub">眼睛和身体跟随光标</div></div>
+            <label class="toggle"><input type="checkbox" id="look" /><span class="sl"></span></label>
+          </div>
+          <div class="row">
+            <div><div class="lab">待机小动作</div><div class="sub">隔一段时间自动做一个小动作</div></div>
+            <label class="toggle"><input type="checkbox" id="idle" /><span class="sl"></span></label>
+          </div>
+          <div class="row" style="flex-wrap: wrap;">
+            <div><div class="lab">动作列表</div><div class="sub">勾选允许出现的动作（可多选）</div></div>
+            <div class="chips" id="idle-actions"></div>
+          </div>
+          <div class="row">
+            <div><div class="lab">小动作间隔</div><div class="sub">每隔多少秒做一次动作</div></div>
+            <div style="display:flex;align-items:center;gap:6px;">
+              <input type="number" id="idleInterval" min="5" max="60" step="1" />
+              <span class="suffix">秒</span>
+            </div>
+          </div>
+          <div class="row">
+            <div><div class="lab">点击气泡</div><div class="sub">点击时显示台词气泡</div></div>
+            <label class="toggle"><input type="checkbox" id="bubbles" /><span class="sl"></span></label>
+          </div>
+          <div class="row">
+            <div><div class="lab">反应强度</div><div class="sub">点击反应的幅度</div></div>
+            <input type="range" id="react" min="0" max="1" step="0.05" />
+            <span class="val" id="react-val">70%</span>
+          </div>
+        </div>
+      </section>
+
+      <section>
+        <h2>系统</h2>
+        <div class="card">
+          <div class="row">
+            <div><div class="lab">主题颜色</div><div class="sub">切换设置窗口与侧栏的配色</div></div>
+            <select id="theme"></select>
+          </div>
+          <div class="row">
+            <div><div class="lab">显示托盘图标</div><div class="sub">在系统托盘显示桌宠图标</div></div>
+            <label class="toggle"><input type="checkbox" id="tray" /><span class="sl"></span></label>
+          </div>
+          <div class="row">
+            <div><div class="lab">开机自启</div><div class="sub">登录 Windows 后自动启动桌宠</div></div>
+            <label class="toggle"><input type="checkbox" id="autostart" /><span class="sl"></span></label>
+          </div>
+          <div class="row">
+            <div><div class="lab">移动到右下角</div><div class="sub">将桌宠移到屏幕右下角</div></div>
+            <button class="btn" id="btn-reset-pos">移到右下角</button>
+          </div>
+          <div class="actions" style="margin-top: 12px;">
+            <button class="btn" id="btn-reset">恢复默认</button>
+            <button class="btn danger" id="btn-quit">退出桌宠</button>
+          </div>
+        </div>
+      </section>
+
+      <section>
+        <h2>署名与许可</h2>
+        <div class="card credit">
+          模型 <b>DeepSeek-chan（大肥鱼）</b> · 原画及拆分：神宫凉子 · Live2D 建模：霓虹猫_NeonNeko<br />
+          模型为<b>免费配布</b>模型，允许个人使用与内容创作，<b>禁止</b>重新分发完整模型或 PSD、二次销售、冒充原作者。<br />
+          公开使用请按规范署名。完整说明见项目 <code>docs/licenses/</code>。
+        </div>
+      </section>
+    </div>
+  </div>
+  <script src="settings.bundle.js"></script>
+</body>
+</html>

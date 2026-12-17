@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Deepseek Whale Pet</title>
+  <style>
+    :root {
+      --accent: #7c6cff;
+      --accent2: #4ecdc4;
+      --glass: rgba(24, 28, 44, 0.78);
+      --glass-border: rgba(255, 255, 255, 0.12);
+      --btn: #d9ddf0;
+      --btn-hover: rgba(255, 255, 255, 0.14);
+      --bubble-text: #f2f4ff;
+    }
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body {
+      width: 100%; height: 100%;
+      background: transparent;
+      overflow: hidden;
+      user-select: none;
+      -webkit-user-select: none;
+      font-family: "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+    }
+    #app { position: relative; width: 100%; height: 100%; }
+    #stage { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+    #loading {
+      position: absolute; left: 50%; top: 50%;
+      transform: translate(-50%, -50%);
+      color: rgba(255, 255, 255, 0.6); font-size: 12px; letter-spacing: 0.5px;
+    }
+    /* ---------------- sidebar ---------------- */
+    #sidebar {
+      position: absolute; right: 8px; top: 50%; transform: translateY(-50%) translateX(12px);
+      display: flex; flex-direction: column; gap: 5px;
+      padding: 6px 5px; border-radius: 16px;
+      background: var(--glass); border: 1px solid var(--glass-border);
+      backdrop-filter: blur(8px);
+      opacity: 0; pointer-events: none;
+      transition: opacity 0.18s ease, transform 0.18s ease;
+    }
+    #sidebar.show { opacity: 1; pointer-events: auto; transform: translateY(-50%) translateX(0); }
+    #sidebar button {
+      width: 32px; height: 32px; border: none; border-radius: 10px;
+      background: transparent; color: var(--btn); cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 15px; line-height: 1;
+      transition: background 0.12s ease, color 0.12s ease;
+    }
+    #sidebar button:hover { background: var(--btn-hover); }
+    #sidebar button.active { background: var(--accent); color: #fff; }
+    #sidebar button.danger:hover { background: #e5484d; color: #fff; }
+    /* ---------------- bubble ---------------- */
+    #bubble {
+      position: absolute; left: 50%; top: 4%; transform: translateX(-50%) translateY(6px);
+      padding: 7px 12px; border-radius: 12px;
+      background: var(--glass); border: 1px solid var(--glass-border);
+      color: var(--bubble-text); font-size: 13px; white-space: nowrap;
+      opacity: 0; pointer-events: none;
+      transition: opacity 0.16s ease, transform 0.16s ease;
+      backdrop-filter: blur(6px);
+    }
+    #bubble.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <canvas id="stage"></canvas>
+    <div id="loading">加载中…</div>
+    <div id="bubble"></div>
+    <div id="sidebar">
+      <button data-action="lock" title="锁定 / 解锁拖动">🔒</button>
+      <button data-action="top" title="最顶部">⬆</button>
+      <button data-action="normal" title="普通层级">▣</button>
+      <button data-action="bottom" title="最底部">⬇</button>
+      <button data-action="settings" title="设置">⚙</button>
+      <button data-action="quit" title="退出" class="danger">✕</button>
+    </div>
+  </div>
+  <script src="../vendor/live2dcubismcore.min.js"></script>
+  <script src="pet.bundle.js"></script>
+</body>
+</html>
