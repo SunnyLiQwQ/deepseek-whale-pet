@@ -143,14 +143,14 @@ function handleAction(action) {
     case 'lock':
       window.pet.setLocked(!settings.locked);
       break;
-    case 'top':
-      window.pet.updateSettings({ zOrder: 2 });
+    case 'topmost':
+      window.pet.updateSettings({ zOrder: settings.zOrder === 2 ? 1 : 2 });
       break;
-    case 'normal':
-      window.pet.updateSettings({ zOrder: 1 });
+    case 'passthrough':
+      window.pet.updateSettings({ passthrough: !settings.passthrough });
       break;
-    case 'bottom':
-      window.pet.updateSettings({ zOrder: 0 });
+    case 'corner':
+      window.pet.resetPosition();
       break;
     case 'settings':
       window.pet.openSettings('general');
@@ -232,11 +232,18 @@ canvas.addEventListener('contextmenu', (e) => {
 });
 
 function onClick() {
-  const reaction = pickReaction();
+  const reaction = pickReaction(settings && settings.clickExpressions);
   behavior.react();
-  if (reaction.expression) model.setExpression(reaction.expression);
+  // Clicking counts as activity: restart the idle-action countdown.
+  behavior.resetIdleTimer();
+  // Nothing enabled: still give the squash feedback, but no expression or bubble.
+  if (!reaction) return;
+  // 动作优先: an in-progress idle action wins over the click expression.
+  if (reaction.expression && !behavior.hasIdleExpression()) {
+    model.setExpression(reaction.expression);
+    setTimeout(() => model.clearExpression(reaction.expression), reaction.holdMs);
+  }
   if (settings.bubbles) bubble.say(reaction.text, reaction.holdMs);
-  setTimeout(() => model.setExpression(null), reaction.holdMs);
 }
 
 bootstrap();

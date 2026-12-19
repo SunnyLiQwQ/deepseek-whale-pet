@@ -33,8 +33,8 @@
     /* ---------------- sidebar ---------------- */
     #sidebar {
       position: absolute; right: 8px; top: 50%; transform: translateY(-50%) translateX(12px);
-      display: flex; flex-direction: column; gap: 5px;
-      padding: 6px 5px; border-radius: 16px;
+      display: flex; flex-direction: column; gap: 4px;
+      padding: 5px 4px; border-radius: 14px;
       background: var(--glass); border: 1px solid var(--glass-border);
       backdrop-filter: blur(8px);
       opacity: 0; pointer-events: none;
@@ -42,10 +42,10 @@
     }
     #sidebar.show { opacity: 1; pointer-events: auto; transform: translateY(-50%) translateX(0); }
     #sidebar button {
-      width: 32px; height: 32px; border: none; border-radius: 10px;
+      width: 26px; height: 26px; border: none; border-radius: 8px;
       background: transparent; color: var(--btn); cursor: pointer;
       display: flex; align-items: center; justify-content: center;
-      font-size: 15px; line-height: 1;
+      font-size: 13px; line-height: 1;
       transition: background 0.12s ease, color 0.12s ease;
     }
     #sidebar button:hover { background: var(--btn-hover); }
@@ -71,9 +71,9 @@
     <div id="bubble"></div>
     <div id="sidebar">
       <button data-action="lock" title="锁定 / 解锁拖动">🔒</button>
-      <button data-action="top" title="最顶部">⬆</button>
-      <button data-action="normal" title="普通层级">▣</button>
-      <button data-action="bottom" title="最底部">⬇</button>
+      <button data-action="topmost" title="置顶（始终在最前）">📌</button>
+      <button data-action="passthrough" title="隐身">👻</button>
+      <button data-action="corner" title="移至角落">↘</button>
       <button data-action="settings" title="设置">⚙</button>
       <button data-action="quit" title="退出" class="danger">✕</button>
     </div>

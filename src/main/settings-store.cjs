@@ -1,7 +1,7 @@
 // Persistent settings: loads/validates settings.json from userData directory.
 const fs = require('node:fs');
 const path = require('node:path');
-const { DEFAULT_SETTINGS, IDLE_ACTIONS, THEME_IDS } = require('../shared/settings.cjs');
+const { DEFAULT_SETTINGS, IDLE_ACTIONS, CLICK_EXPRESSIONS, THEME_IDS } = require('../shared/settings.cjs');
 
 const clone = (v) => JSON.parse(JSON.stringify(v));
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -27,6 +27,10 @@ function normalize(input) {
   s.position.x = clamp(Number(s.position.x) || 0, 0, 1);
   s.position.y = clamp(Number(s.position.y) || 0, 0, 1);
   s.scale = clamp(Number(s.scale) || 0.8, 0.45, 1.8);
+  // opacity: 0.1..1; 0 is out of range, so `|| 1` fallback is safe.
+  const op = Number(s.opacity);
+  s.opacity = clamp(Number.isNaN(op) || op <= 0 ? 1 : op, 0.1, 1);
+  if (typeof s.visible !== 'boolean') s.visible = true;
   // zOrder: 0 (bottom) is a VALID value, so only fall back to the default (2) when
   // the value is NaN/undefined — NOT when it's 0 (a falsy-but-legal value).
   const z = Math.round(Number(s.zOrder));
@@ -38,6 +42,10 @@ function normalize(input) {
   const validIds = IDLE_ACTIONS.map((a) => a.id);
   if (!Array.isArray(s.idleActions)) s.idleActions = validIds.slice();
   else s.idleActions = s.idleActions.filter((id) => validIds.includes(id));
+  // clickExpressions: an array of allowed click expression ids; drop unknown ones.
+  const validClickIds = CLICK_EXPRESSIONS.map((a) => a.id);
+  if (!Array.isArray(s.clickExpressions)) s.clickExpressions = validClickIds.slice();
+  else s.clickExpressions = s.clickExpressions.filter((id) => validClickIds.includes(id));
   return s;
 }
 

@@ -114,6 +114,15 @@
         <h2>窗口行为</h2>
         <div class="card">
           <div class="row">
+            <div><div class="lab">显示桌宠</div><div class="sub">与托盘菜单的「显示/隐藏」同步</div></div>
+            <label class="toggle"><input type="checkbox" id="visible" /><span class="sl"></span></label>
+          </div>
+          <div class="row">
+            <div><div class="lab">显示透明度</div><div class="sub">10% 几乎透明，100% 完全不透明</div></div>
+            <input type="range" id="opacity" min="0.1" max="1" step="0.05" />
+            <span class="val" id="opacity-val">100%</span>
+          </div>
+          <div class="row">
             <div><div class="lab">锁定窗口（不可拖动）</div><div class="sub">锁定时桌宠固定在当前位置</div></div>
             <label class="toggle"><input type="checkbox" id="locked" /><span class="sl"></span></label>
           </div>
@@ -153,7 +162,7 @@
             <div class="chips" id="idle-actions"></div>
           </div>
           <div class="row">
-            <div><div class="lab">小动作间隔</div><div class="sub">每隔多少秒做一次动作</div></div>
+            <div><div class="lab">动作间隔</div><div class="sub">每隔多少秒做一次动作</div></div>
             <div style="display:flex;align-items:center;gap:6px;">
               <input type="number" id="idleInterval" min="5" max="60" step="1" />
               <span class="suffix">秒</span>
@@ -162,6 +171,10 @@
           <div class="row">
             <div><div class="lab">点击气泡</div><div class="sub">点击时显示台词气泡</div></div>
             <label class="toggle"><input type="checkbox" id="bubbles" /><span class="sl"></span></label>
+          </div>
+          <div class="row" style="flex-wrap: wrap;">
+            <div><div class="lab">点击表情</div><div class="sub">勾选允许出现的点击表情（可多选）</div></div>
+            <div class="chips" id="click-expressions"></div>
           </div>
           <div class="row">
             <div><div class="lab">反应强度</div><div class="sub">点击反应的幅度</div></div>

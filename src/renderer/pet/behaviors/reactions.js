@@ -8,23 +8,33 @@
 //   - holdMs:     how long to hold the expression before resetting
 //   - weight:     relative probability (default 1)
 export const reactions = [
-  { weight: 3, expression: '脸红', text: '唔…', holdMs: 1400 },
-  { weight: 3, expression: '爱心眼', text: '♡', holdMs: 1500 },
-  { weight: 2, expression: '＞＜', text: '别戳啦！', holdMs: 1200 },
-  { weight: 2, expression: '圈圈眼', text: '晕乎乎的…', holdMs: 1600 },
+  { weight: 1, expression: '脸红', text: '唔…', holdMs: 1400 },
+  { weight: 1, expression: '爱心眼', text: '♡', holdMs: 1500 },
+  { weight: 1, expression: '＞＜', text: '别戳啦！', holdMs: 1200 },
+  { weight: 1, expression: '圈圈眼', text: '晕乎乎的…', holdMs: 1600 },
   { weight: 1, expression: '屑屑眼', text: '哼哼～', holdMs: 1400 },
   { weight: 1, expression: '流泪', text: '呜…', holdMs: 1600 },
-  { weight: 1, expression: '流冷汗', text: '…', holdMs: 1200 },
-  { weight: 1, expression: null, text: '早上好呀～', holdMs: 900 }
+  { weight: 1, expression: '黑脸', text: '变态', holdMs: 1400 },
+  { weight: 1, expression: '加载', text: '......', holdMs: 1600 },
+  // Kept for reference. Weight 0 means it is never picked; the user controls which
+  // expressions may play through the 点击表情 list in settings.
+  { weight: 0, expression: null, text: '早上好呀～', holdMs: 900 }
 ];
 
-/** Pick a weighted random reaction. */
-export function pickReaction() {
-  const total = reactions.reduce((s, r) => s + (r.weight || 1), 0);
+/** Pick a weighted random reaction, restricted to the enabled expressions. */
+export function pickReaction(enabledExpressions) {
+  // weight 0 entries (the no-expression reaction) never participate.
+  let pool = reactions.filter((r) => (r.weight || 1) > 0);
+  if (Array.isArray(enabledExpressions)) {
+    const allowed = enabledExpressions.filter(Boolean);
+    pool = pool.filter((r) => allowed.includes(r.expression));
+  }
+  if (!pool.length) return null;
+  const total = pool.reduce((s, r) => s + (r.weight || 1), 0);
   let roll = Math.random() * total;
-  for (const r of reactions) {
+  for (const r of pool) {
     roll -= (r.weight || 1);
     if (roll <= 0) return r;
   }
-  return reactions[0];
+  return pool[pool.length - 1];
 }

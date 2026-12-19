@@ -100,18 +100,36 @@ const IDLE_ACTIONS = [
   { id: '脱捕', label: '小表演', type: 'motion' },
   { id: '举手', label: '举手', type: 'gesture' },
   { id: '狗尾草', label: '狗尾巴草', type: 'gesture' },
-  { id: '竖手指', label: '竖手指', type: 'gesture' }
+  { id: '竖手指', label: '竖手指', type: 'gesture' },
+  // Expression-based poses: briefly applied then faded back to neutral.
+  { id: '黑框眼镜', label: '黑框眼镜', type: 'expression' },
+  { id: '钢盆', label: '钢盆', type: 'expression' }
+];
+
+// Click expressions the user allows (mirrors reactions.js; weight-0 entries excluded).
+const CLICK_EXPRESSIONS = [
+  { id: '脸红', label: '脸红' },
+  { id: '爱心眼', label: '爱心眼' },
+  { id: '＞＜', label: '眯眯眼' },
+  { id: '圈圈眼', label: '圈圈眼' },
+  { id: '屑屑眼', label: '屑屑眼' },
+  { id: '流泪', label: '流泪' },
+  { id: '黑脸', label: '黑脸' },
+  { id: '加载', label: '宕机' }
 ];
 
 const DEFAULT_SETTINGS = {
-  position: { x: 0.86, y: 0.8 },
+  position: { x: 1, y: 1 },
   scale: 0.8,
+  opacity: 1,         // window opacity, 0.1..1 (10%..100%)
+  visible: true,      // whether the pet window is shown (synced with tray show/hide)
   zOrder: 2,          // 0 = bottom, 1 = normal, 2 = top
   locked: false,      // locked = cannot be dragged
   lookAtCursor: true,
   idleMoves: true,
   idleActions: IDLE_ACTIONS.map((a) => a.id), // which idle actions may play (all on)
-  idleIntervalSeconds: 45,                    // seconds between idle actions (5..60)
+  clickExpressions: CLICK_EXPRESSIONS.map((a) => a.id), // which click expressions may play (all on)
+  idleIntervalSeconds: 30,                    // seconds between idle actions (5..60)
   sidebarOnHover: true,
   bubbles: true,
   reactionLevel: 1,   // 0..1
@@ -129,4 +147,4 @@ const Z_ORDER_OPTIONS = [
   { value: 0, label: '最底部', desc: '待在桌面底层，不挡工作' }
 ];
 
-module.exports = { DEFAULT_SETTINGS, IDLE_ACTIONS, THEMES, THEME_IDS, Z_ORDER_LABELS, Z_ORDER_OPTIONS };
+module.exports = { DEFAULT_SETTINGS, IDLE_ACTIONS, CLICK_EXPRESSIONS, THEMES, THEME_IDS, Z_ORDER_LABELS, Z_ORDER_OPTIONS };

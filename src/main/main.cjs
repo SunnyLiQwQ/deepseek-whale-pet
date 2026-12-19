@@ -62,9 +62,12 @@ function createPetWindow() {
   // through naturally. The renderer reports the opaque mask and we setShape() it.
   petWin.loadURL('pet://app/dist/pet/index.html');
   petWin.once('ready-to-show', () => {
+    const s = store.load();
+    applyOpacity(s.opacity);
     petWin.showInactive();
-    applyZOrder(store.load().zOrder);
-    applyPassthrough(store.load().passthrough);
+    applyVisible(s.visible);   // after showInactive so a saved "hidden" state sticks
+    applyZOrder(s.zOrder);
+    applyPassthrough(s.passthrough);
     sendCursor(true);
   });
   petWin.on('closed', () => { petWin = null; });
@@ -81,6 +84,22 @@ function applyZOrder(zOrder) {
 function applyGeometry(s) {
   if (!petWin || petWin.isDestroyed()) return;
   petWin.setBounds(layout.computeBounds(screen.getPrimaryDisplay().workArea, s.position, s.scale));
+}
+
+// Window opacity (0.1..1). Electron's setOpacity expects 0..1.
+function applyOpacity(opacity) {
+  if (!petWin || petWin.isDestroyed()) return;
+  try {
+    const v = Math.min(1, Math.max(0.1, Number(opacity) || 1));
+    if (petWin.getOpacity() !== v) petWin.setOpacity(v);
+  } catch (err) { console.warn('[opacity]', err.message); }
+}
+
+// Show/hide the pet window. Kept in sync with the tray menu and the settings toggle.
+function applyVisible(visible) {
+  if (!petWin || petWin.isDestroyed()) return;
+  if (visible) { if (!petWin.isVisible()) petWin.showInactive(); }
+  else if (petWin.isVisible()) petWin.hide();
 }
 
 function applyAutostart(enabled) {
@@ -103,10 +122,15 @@ function updateSettings(patch) {
   const next = store.save(patch);
   if (next.zOrder !== prev.zOrder) applyZOrder(next.zOrder);
   if (next.scale !== prev.scale || next.position.x !== prev.position.x || next.position.y !== prev.position.y) applyGeometry(next);
+  if (next.opacity !== prev.opacity) applyOpacity(next.opacity);
+  if (next.visible !== prev.visible) applyVisible(next.visible);
   if (next.autostart !== prev.autostart) applyAutostart(next.autostart);
   if (next.showTray !== prev.showTray || next.passthrough !== prev.passthrough) applyTray();
   if (next.passthrough !== prev.passthrough) applyPassthrough(next.passthrough);
-  if (next.locked !== prev.locked && tray && !tray.isDestroyed()) tray.setContextMenu(buildTrayMenu());
+  // Rebuild the tray menu so checkboxes/radio items reflect the current settings.
+  if (next.locked !== prev.locked || next.visible !== prev.visible || next.zOrder !== prev.zOrder || next.passthrough !== prev.passthrough) {
+    if (tray && !tray.isDestroyed()) tray.setContextMenu(buildTrayMenu());
+  }
   broadcast('settings:changed', next);
   return next;
 }
@@ -207,11 +231,21 @@ function stopDrag(persist = true) {
 
 // ----------------------------------------------------------------- tray
 function buildTrayMenu() {
+  const s = store.load();
   return Menu.buildFromTemplate([
-    { label: '显示/隐藏', click: () => { if (petWin && !petWin.isDestroyed()) petWin.isVisible() ? petWin.hide() : petWin.showInactive(); } },
     { label: '设置', click: () => openSettings('general') },
     { type: 'separator' },
-    { label: '锁定', type: 'checkbox', checked: store.load().locked, click: (item) => updateSettings({ locked: item.checked }) },
+    { label: s.visible ? '隐藏窗口' : '显示窗口', click: () => updateSettings({ visible: !store.load().visible }) },
+    { label: '锁定窗口', type: 'checkbox', checked: s.locked, click: (item) => updateSettings({ locked: item.checked }) },
+    { label: '隐身模式', type: 'checkbox', checked: s.passthrough, click: (item) => updateSettings({ passthrough: item.checked }) },
+    {
+      label: '窗口层级',
+      submenu: [
+        { label: '最顶部', type: 'radio', checked: s.zOrder === 2, click: () => updateSettings({ zOrder: 2 }) },
+        { label: '普通层级', type: 'radio', checked: s.zOrder === 1, click: () => updateSettings({ zOrder: 1 }) },
+        { label: '最底部', type: 'radio', checked: s.zOrder === 0, click: () => updateSettings({ zOrder: 0 }) }
+      ]
+    },
     { type: 'separator' },
     { label: '退出', click: () => { quitting = true; app.quit(); } }
   ]);
@@ -248,7 +282,7 @@ function registerIpc() {
   ipcMain.handle('pet:get-bootstrap', () => ({ settings: store.load(), themes: THEMES, isDev: IS_DEV, platform: process.platform }));
   ipcMain.handle('pet:open-settings', (_e, tab) => { openSettings(tab); return true; });
   ipcMain.handle('pet:update-settings', (_e, patch) => updateSettings(patch));
-  ipcMain.handle('pet:reset-position', () => updateSettings({ position: { x: 0.86, y: 0.82 } }));
+  ipcMain.handle('pet:reset-position', () => updateSettings({ position: { x: 1, y: 1 } }));
   ipcMain.handle('pet:set-locked', (_e, locked) => updateSettings({ locked: !!locked }));
   ipcMain.handle('pet:quit', () => { quitting = true; app.quit(); });
   ipcMain.on('pet:drag-start', startDrag);
@@ -276,6 +310,7 @@ function registerIpc() {
   ipcMain.handle('settings:reset', () => {
     const next = store.reset();
     applyZOrder(next.zOrder); applyGeometry(next); applyAutostart(next.autostart); applyTray();
+    applyOpacity(next.opacity); applyVisible(next.visible); applyPassthrough(next.passthrough);
     broadcast('settings:changed', next);
     return next;
   });
@@ -301,7 +336,7 @@ function registerIpc() {
     return r.response === 0;
   });
   ipcMain.handle('settings:reset-position', () => {
-    updateSettings({ position: { x: 0.86, y: 0.82 } });
+    updateSettings({ position: { x: 1, y: 1 } });
     return true;
   });
   ipcMain.on('settings:drag-start', startSettingsDrag);
@@ -338,4 +373,3 @@ app.on('before-quit', () => {
   if (settingsDragTimer) clearInterval(settingsDragTimer);
   if (tray) tray.destroy();
 });
-

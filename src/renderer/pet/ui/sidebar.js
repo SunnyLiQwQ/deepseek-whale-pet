@@ -9,7 +9,7 @@ export class Sidebar {
     this.onVisibilityChange = onVisibilityChange;
     this.visible = false;
     this._hideTimer = null;
-    this.settings = { sidebarOnHover: true, locked: !!isLocked, zOrder: zOrder ?? 0 };
+    this.settings = { sidebarOnHover: true, locked: !!isLocked, zOrder: zOrder ?? 0, passthrough: false };
 
     this.el.querySelectorAll('button').forEach((btn) => {
       btn.addEventListener('click', (e) => {
@@ -28,6 +28,7 @@ export class Sidebar {
     if (s.sidebarOnHover !== undefined) this.settings.sidebarOnHover = s.sidebarOnHover;
     if (s.locked !== undefined) this.settings.locked = s.locked;
     if (s.zOrder !== undefined) this.settings.zOrder = s.zOrder;
+    if (s.passthrough !== undefined) this.settings.passthrough = s.passthrough;
     this.render();
   }
 
@@ -35,13 +36,12 @@ export class Sidebar {
     const lockBtn = this.el.querySelector('[data-action="lock"]');
     lockBtn.classList.toggle('active', this.settings.locked);
     lockBtn.title = this.settings.locked ? '已锁定（不可拖动）' : '未锁定（可拖动）';
-    const topBtn = this.el.querySelector('[data-action="top"]');
-    const normBtn = this.el.querySelector('[data-action="normal"]');
-    const bottomBtn = this.el.querySelector('[data-action="bottom"]');
-    [topBtn, normBtn, bottomBtn].forEach((b) => b.classList.remove('active'));
-    if (this.settings.zOrder === 2) topBtn.classList.add('active');
-    else if (this.settings.zOrder === 0) bottomBtn.classList.add('active');
-    else normBtn.classList.add('active');
+    const topmostBtn = this.el.querySelector('[data-action="topmost"]');
+    topmostBtn.classList.toggle('active', this.settings.zOrder === 2);
+    topmostBtn.title = this.settings.zOrder === 2 ? '取消置顶' : '置顶（始终在最前）';
+    const ghostBtn = this.el.querySelector('[data-action="passthrough"]');
+    ghostBtn.classList.toggle('active', !!this.settings.passthrough);
+    ghostBtn.title = this.settings.passthrough ? '取消隐身' : '隐身';
   }
 
   show() {

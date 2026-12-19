@@ -10,11 +10,26 @@ const IDLE_ACTIONS = [
   { id: '脱捕', label: '小表演' },
   { id: '举手', label: '举手' },
   { id: '狗尾草', label: '狗尾巴草' },
-  { id: '竖手指', label: '竖手指' }
+  { id: '竖手指', label: '竖手指' },
+  { id: '黑框眼镜', label: '黑框眼镜' },
+  { id: '钢盆', label: '钢盆' }
+];
+
+// Click-expression options (mirrors CLICK_EXPRESSIONS in src/shared/settings.cjs).
+const CLICK_EXPRESSIONS = [
+  { id: '脸红', label: '脸红' },
+  { id: '爱心眼', label: '爱心眼' },
+  { id: '＞＜', label: '眯眯眼' },
+  { id: '圈圈眼', label: '圈圈眼' },
+  { id: '屑屑眼', label: '屑屑眼' },
+  { id: '流泪', label: '流泪' },
+  { id: '黑脸', label: '黑脸' },
+  { id: '加载', label: '宕机' }
 ];
 
 // Map each control to its settings key.
 const toggles = [
+  ['visible', 'visible'],
   ['locked', 'locked'],
   ['sidebar', 'sidebarOnHover'],
   ['rightclick', 'rightClickSettings'],
@@ -27,6 +42,7 @@ const toggles = [
 ];
 const sliders = [
   ['scale', 'scale', 0.45, 1.8, (v) => `${Math.round(v * 100)}%`],
+  ['opacity', 'opacity', 0.1, 1, (v) => `${Math.round(v * 100)}%`],
   ['react', 'reactionLevel', 0, 1, (v) => `${Math.round(v * 100)}%`]
 ];
 
@@ -42,6 +58,23 @@ function buildActionChips() {
       const cur = settings.idleActions || [];
       const next = cur.includes(a.id) ? cur.filter((x) => x !== a.id) : [...cur, a.id];
       update({ idleActions: next });
+    });
+    wrap.appendChild(chip);
+  }
+}
+
+function buildClickChips() {
+  const wrap = $('click-expressions');
+  wrap.innerHTML = '';
+  for (const a of CLICK_EXPRESSIONS) {
+    const chip = document.createElement('span');
+    chip.className = 'chip';
+    chip.dataset.action = a.id;
+    chip.textContent = a.label;
+    chip.addEventListener('click', () => {
+      const cur = settings.clickExpressions || [];
+      const next = cur.includes(a.id) ? cur.filter((x) => x !== a.id) : [...cur, a.id];
+      update({ clickExpressions: next });
     });
     wrap.appendChild(chip);
   }
@@ -93,6 +126,10 @@ function render() {
   document.querySelectorAll('#idle-actions .chip').forEach((chip) => {
     chip.classList.toggle('on', selected.includes(chip.dataset.action));
   });
+  const clickSelected = settings.clickExpressions || [];
+  document.querySelectorAll('#click-expressions .chip').forEach((chip) => {
+    chip.classList.toggle('on', clickSelected.includes(chip.dataset.action));
+  });
   document.querySelectorAll('#zorder .zcard').forEach((c) => {
     c.classList.toggle('sel', Number(c.dataset.z) === settings.zOrder);
   });
@@ -120,13 +157,8 @@ function bind() {
   document.querySelectorAll('#zorder .zcard').forEach((c) => {
     c.addEventListener('click', () => update({ zOrder: Number(c.dataset.z) }));
   });
-  $('btn-reset-pos').addEventListener('click', async () => {
-    const ok = await window.settingsApi.confirm({
-      title: '移动到右下角',
-      message: '将桌宠移到屏幕右下角？',
-      detail: '桌宠会立即移动到屏幕右下角。'
-    });
-    if (ok) await window.settingsApi.resetPosition();
+  $('btn-reset-pos').addEventListener('click', () => {
+    window.settingsApi.resetPosition();
   });
   $('btn-reset').addEventListener('click', async () => { settings = await window.settingsApi.reset(); render(); });
   $('btn-close').addEventListener('click', () => window.settingsApi.close());
@@ -143,6 +175,7 @@ window.settingsApi.init((payload) => {
   settings = payload.settings;
   themes = payload.themes || null;
   buildActionChips();
+  buildClickChips();
   buildThemeSelect();
   render();
   bind();

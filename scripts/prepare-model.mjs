@@ -8,8 +8,8 @@ const DST = path.join(ROOT, 'assets', 'model');
 
 // 人工挑选并命名的表情（来自原模型 Exp3 文件夹）
 const EXPRESSION_LABELS = {
-  '黑脸': '黑脸', '流泪': '流泪', '圈圈眼': '圈圈眼', '爱心眼': '爱心眼', '＞＜': '＞＜',
-  '屑屑眼': '屑屑眼', '脸红': '脸红', '加载': '加载', '兔牙': '兔牙', '钢盆': '钢盆',
+  '黑脸': '黑脸', '流泪': '流泪', '圈圈眼': '圈圈眼', '爱心眼': '爱心眼', '＞＜': '眯眯眼',
+  '屑屑眼': '屑屑眼', '脸红': '脸红', '加载': '宕机', '兔牙': '兔牙', '钢盆': '钢盆',
   '黑框眼镜': '黑框眼镜', '单片眼镜': '单片眼镜', '流冷汗': '流冷汗', '体型1': '体型 1', '体型2': '体型 2',
   '默认体型': '默认体型', '前倾': '前倾', '尾巴开关': '尾巴', '胸口衣服': '胸口衣服', '脱鞋': '脱鞋',
   '裙子切换': '长短裙', '竖食指关': '竖食指关', '竖食指开': '竖食指开'
@@ -99,6 +99,13 @@ for (const file of animFiles) {
   const meta = MOTION_META[base] || { label: base, group: 'idle' };
   json.Meta.Loop = false;
   if (json.Meta.Duration > 6) json.Meta.Loop = false;
+  // Gestures ("切出来"/"切回") are very short (~1.1s) and used to snap the arm into
+  // place, reading as a bug. Give them a gentle fade so the hand raises/lowers
+  // smoothly instead of jumping. Long motions (idle) keep their natural timing.
+  if (meta.group === 'gesture') {
+    json.Meta.FadeInTime = 0.25;
+    json.Meta.FadeOutTime = 0.3;
+  }
   writeJSON(p, json);
   motions.push({ id: base, label: meta.label, group: meta.group, duration: json.Meta.Duration });
   if (meta.direction === 'on') {
@@ -173,5 +180,3 @@ await makeIcons();
 
 console.log(`model prepared: ${expressions.length} expressions (+${holdExpressions.length} hold), ${motions.length} motions, ${Object.keys(gestures).length} gestures`);
 console.log('manifest ->', 'src/renderer/pet/model-manifest.json');
-
-

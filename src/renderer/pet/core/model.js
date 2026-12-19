@@ -300,14 +300,34 @@ export class PetModel {
     if (!this.model) return false;
     // When locked to default, reject any named expression (keep the neutral face).
     if (this.lockDefaultExpression && name) {
-      this.model.internalModel.motionManager.expressionManager?.resetExpression();
+      this._resetExpressionManager();
       this.currentExpression = null;
       return true;
     }
     this.currentExpression = name || null;
-    const mgr = this.model.internalModel.motionManager.expressionManager;
-    if (!name) { mgr?.resetExpression(); return true; }
+    if (!name) { this._resetExpressionManager(); return true; }
     return this.model.expression(name);
+  }
+
+  /**
+   * Reset the expression visually AND clear the library's bookkeeping.
+   * The library's resetExpression() applies an empty expression but deliberately
+   * keeps `currentExpression` (documented in its source). Its setExpression()
+   * then early-returns `false` when asked to re-apply that same expression, so
+   * a repeated expression silently stops working. Clear it here so the next
+   * application always takes effect.
+   */
+  _resetExpressionManager() {
+    const mgr = this.model?.internalModel.motionManager.expressionManager;
+    if (!mgr) return;
+    mgr.resetExpression();
+    if (mgr.currentExpression !== mgr.defaultExpression) mgr.currentExpression = mgr.defaultExpression;
+  }
+
+  /** Clear an expression only if it is still the active one (stale-timer guard). */
+  clearExpression(name) {
+    if (!this.model || !name || this.currentExpression !== name) return;
+    this.setExpression(null);
   }
 
   /** Play a named motion (manifest id) at FORCE priority. */
@@ -337,11 +357,24 @@ export class PetModel {
     const motionId = enabled ? g.on : g.off;
     if (!motionId) return;
     this.activeGesture = enabled ? name : null;
+    // Clear any stale hold expression BEFORE starting the motion. Applying the hold
+    // at the same time as the motion made the arm snap straight to its end pose
+    // (read as a bug). We wait until the motion has nearly finished, then apply it.
+    const mgr = this.model.internalModel.motionManager;
+    mgr.expressionManager?.resetExpression();
     await this.playMotion(motionId, 3);
-    const mgr = this.model.internalModel.motionManager.expressionManager;
-    // When locked to default, skip the hold expression entirely.
-    if (enabled && g.hold && !this.lockDefaultExpression) await this.model.expression(g.hold);
-    else if (!enabled || this.lockDefaultExpression) mgr?.resetExpression();
+
+    // Cancel a pending hold from a previous toggle so rapid on/off can't stack.
+    if (this._holdTimer) { clearTimeout(this._holdTimer); this._holdTimer = null; }
+    if (enabled && g.hold && !this.lockDefaultExpression) {
+      const meta = this.motions.find((m) => m.id === motionId);
+      const durationMs = meta && meta.duration ? meta.duration * 1000 : 1200;
+      this._holdTimer = setTimeout(() => {
+        this._holdTimer = null;
+        // Only keep the pose if this gesture is still the active one.
+        if (this.activeGesture === name) this.model.expression(g.hold);
+      }, durationMs * 0.85);
+    }
   }
 
   destroy() {

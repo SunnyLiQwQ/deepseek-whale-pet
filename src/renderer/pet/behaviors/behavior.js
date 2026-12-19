@@ -1,5 +1,17 @@
 // Idle behaviour: continuously lets the eyes/head follow the cursor (when enabled),
 // and plays one of the enabled idle actions (motion / gesture) on a timer. Driven by settings.
+
+// Action id -> how it is played. Keeps _pickAction in sync with IDLE_ACTIONS in
+// src/shared/settings.cjs (expression entries are short-lived facial poses).
+const ACTION_TYPES = {
+  '脱捕': 'motion',
+  '举手': 'gesture',
+  '狗尾草': 'gesture',
+  '竖手指': 'gesture',
+  '黑框眼镜': 'expression',
+  '钢盆': 'expression'
+};
+
 export class BehaviorController {
   constructor(model) {
     this.model = model;
@@ -11,6 +23,8 @@ export class BehaviorController {
       reactionLevel: 0.7
     };
     this._idleTimer = null;
+    this._expressionTimer = null;
+    this._idleExpression = null;   // which expression the idle action set (if any)
     this._lastCursor = { x: -1, y: -1, t: 0 };
     // gesture names -> { on, off } so we can hold then release them.
     this._gestures = {
@@ -27,13 +41,33 @@ export class BehaviorController {
     if (s.lookAtCursor !== undefined) this.settings.lookAtCursor = s.lookAtCursor;
     if (s.reactionLevel !== undefined) this.settings.reactionLevel = s.reactionLevel;
     if (!this.settings.lookAtCursor) this.model.lookNeutral();
+    if (!this.settings.idleMoves) this.clearIdleExpression();
     this._scheduleIdle();
+  }
+
+  /** Cancel a pending idle expression (only the idle one, never a click expression). */
+  clearIdleExpression() {
+    if (this._expressionTimer) { clearTimeout(this._expressionTimer); this._expressionTimer = null; }
+    const id = this._idleExpression;
+    this._idleExpression = null;
+    if (!id || !this.model) return;
+    this.model.clearExpression(id);
+  }
+
+  /** Restart the idle countdown (e.g. after a click) so the next idle action is a full interval away. */
+  resetIdleTimer() {
+    this._scheduleIdle();
+  }
+
+  /** True while an idle expression action is showing, so clicks can yield to it. */
+  hasIdleExpression() {
+    return !!this._idleExpression;
   }
 
   _scheduleIdle() {
     if (this._idleTimer) clearTimeout(this._idleTimer);
     this._idleTimer = null;
-    if (!this.settings.idleMoves) return;
+    if (!this.settings.idleMoves) { this.clearIdleExpression(); return; }
     // interval is the base seconds between actions, with a little jitter.
     const base = this.settings.idleIntervalSeconds * 1000;
     const delay = base * (0.7 + Math.random() * 0.6);
@@ -52,6 +86,16 @@ export class BehaviorController {
           // hold the gesture briefly, then release it
           await this.model.setGesture(action.id, true);
           setTimeout(() => { this.model.setGesture(action.id, false); }, 1800);
+        } else if (action.type === 'expression') {
+          // hold the facial pose briefly, then fade back to neutral
+          this.clearIdleExpression();
+          this._idleExpression = action.id;
+          await this.model.setExpression(action.id);
+          this._expressionTimer = setTimeout(() => {
+            this._expressionTimer = null;
+            this._idleExpression = null;
+            this.model.clearExpression(action.id);
+          }, 1800);
         }
       }
     } catch (err) {
@@ -63,13 +107,12 @@ export class BehaviorController {
   _pickAction() {
     const enabled = this.settings.idleActions || [];
     if (!enabled.length) return null;
-    // Only pick from the actions the user enabled. "脱捕" is a motion; the rest are
-    // gestures. (The always-on resting idle is NOT an action and is never picked here.)
-    const pool = ['脱捕', '举手', '狗尾草', '竖手指'].filter((id) => enabled.includes(id));
+    // Only pick from the actions the user enabled. (The always-on resting idle is
+    // NOT an action and is never picked here.)
+    const pool = Object.keys(ACTION_TYPES).filter((id) => enabled.includes(id));
     if (!pool.length) return null;
     const id = pool[Math.floor(Math.random() * pool.length)];
-    if (id === '脱捕') return { id, type: 'motion' };
-    return { id, type: 'gesture' };
+    return { id, type: ACTION_TYPES[id] };
   }
 
   /** Called with the main-process cursor payload (~30Hz). */
