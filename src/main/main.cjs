@@ -201,6 +201,15 @@ function startCursorLoop() {
 }
 
 // ----------------------------------------------------------------- drag
+// Raise the window when the user clicks it at "normal" level. WS_EX_NOACTIVATE
+// keeps the pet from stealing focus, but it also stops a click from lifting the
+// window above the windows covering it — so we lift explicitly on pointer-down.
+function bringToFront() {
+  if (!petWin || petWin.isDestroyed()) return;
+  if (store.load().zOrder !== 1) return; // "top" is already above; "bottom" stays pinned
+  win32.bringToFront(petWin);
+}
+
 // The renderer reports pointer deltas directly (robust: no reliance on the OS cursor
 // position or GetAsyncKeyState, both of which are unreliable under some Windows
 // sessions / remote-desktop). Each delta moves the window by that amount.
@@ -257,13 +266,30 @@ function createTray() {
   // Passthrough mode always keeps the tray (it's the only way to open settings then).
   if (!s.showTray && !s.passthrough) return;
   try {
-    const iconPath = path.join(APP_ROOT, 'assets', 'icon.png');
-    const icon = fs.existsSync(iconPath) ? nativeImage.createFromPath(iconPath).resize({ width: 32, height: 32 }) : nativeImage.createEmpty();
+    const icon = loadTrayIcon();
     tray = new Tray(icon);
     tray.setToolTip('Deepseek Whale Pet');
     tray.setContextMenu(buildTrayMenu());
     tray.on('double-click', () => openSettings('general'));
-  } catch (err) { console.warn('[tray] unavailable:', err.message); }
+    console.log('[tray] created');
+  } catch (err) {
+    console.warn('[tray] unavailable:', err.message);
+    console.warn('[tray] The system tray cannot be created in a sandboxed / non-interactive environment (e.g. launched from an AI agent or a service). Launch normally by double-clicking start.bat on the desktop instead.');
+  }
+}
+
+// Load the tray icon. Reports clearly when the model-generated icon.png is
+// missing or cannot be decoded, instead of silently producing a blank icon.
+function loadTrayIcon() {
+  const iconPath = path.join(APP_ROOT, 'assets', 'icon.png');
+  if (fs.existsSync(iconPath)) {
+    const img = nativeImage.createFromPath(iconPath);
+    if (!img.isEmpty()) return img.resize({ width: 32, height: 32 });
+    console.warn('[tray] assets/icon.png could not be decoded — tray icon will be blank. Run `npm run prepare:model` to regenerate it.');
+  } else {
+    console.warn('[tray] assets/icon.png missing — run `npm run prepare:model` to generate it.');
+  }
+  return nativeImage.createEmpty();
 }
 
 function destroyTray() {
@@ -285,7 +311,7 @@ function registerIpc() {
   ipcMain.handle('pet:reset-position', () => updateSettings({ position: { x: 1, y: 1 } }));
   ipcMain.handle('pet:set-locked', (_e, locked) => updateSettings({ locked: !!locked }));
   ipcMain.handle('pet:quit', () => { quitting = true; app.quit(); });
-  ipcMain.on('pet:drag-start', startDrag);
+  ipcMain.on('pet:drag-start', () => { bringToFront(); startDrag(); });
   ipcMain.on('pet:drag-by', (_e, dx, dy) => dragBy(Number(dx) || 0, Number(dy) || 0));
   ipcMain.on('pet:drag-end', () => stopDrag(true));
   ipcMain.on('pet:set-shape', (_e, rects) => {

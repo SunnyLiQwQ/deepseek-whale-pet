@@ -89,4 +89,17 @@ const setClickThrough = (win, on) => modifyExStyle(win, on ? WS_EX_TRANSPARENT :
 const setNoActivate = (win) => modifyExStyle(win, WS_EX_NOACTIVATE, 0);
 const setToolWindow = (win) => modifyExStyle(win, WS_EX_TOOLWINDOW, 0);
 
-module.exports = { IS_WIN, getCursor, isLeftButtonDown, setNativeZOrder, setClickThrough, setNoActivate, setToolWindow, hwndOf };
+// Raise the window to the top of the *normal* z-order WITHOUT activating it.
+// WS_EX_NOACTIVATE keeps the window from being activated on click, which also
+// means clicking won't lift it above other windows; this restores that lift
+// while still not stealing keyboard focus.
+function bringToFront(win) {
+  const f = native(); if (!f || !win) return false;
+  const hwnd = hwndOf(win);
+  try {
+    // HWND_TOP = 0n
+    return !!f.SetWindowPos(hwnd, 0n, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+  } catch { return false; }
+}
+
+module.exports = { IS_WIN, getCursor, isLeftButtonDown, setNativeZOrder, setClickThrough, setNoActivate, setToolWindow, bringToFront, hwndOf };

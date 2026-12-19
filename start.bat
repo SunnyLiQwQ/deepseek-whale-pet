@@ -20,10 +20,10 @@ if not exist "node_modules\electron\dist\electron.exe" (
     exit /b 1
 )
 
-rem Unblock the Electron binary. Files downloaded by npm carry a
-rem Mark-of-the-Web that makes Windows SmartScreen warn
-rem "unverified publisher" and block the launch.
-powershell -NoProfile -Command "Get-ChildItem -LiteralPath '%~dp0node_modules\electron\dist' -Recurse -File | Unblock-File -ErrorAction SilentlyContinue"
+rem Unblock the Electron binary and its DLLs. Files downloaded by npm carry a
+rem Mark-of-the-Web that makes Windows warn "publisher could not be verified"
+rem for the unsigned Electron build; this removes that mark.
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$d='%~dp0node_modules\electron\dist'; if (Test-Path -LiteralPath $d) { Get-ChildItem -LiteralPath $d -Recurse -File | ForEach-Object { Unblock-File -LiteralPath $_.FullName -ErrorAction SilentlyContinue } }"
 
 rem build renderer
 echo Building renderer...

@@ -17,8 +17,8 @@ const EXPRESSION_LABELS = {
 
 // 动作用表：group 为我们自己的分组名；gesture 表示这是可切换手势的“开”动作。
 const MOTION_META = {
-  'IDLE': { label: '待机动作', group: 'special' },
-  '脱捕': { label: '小表演', group: 'special' },
+  'IDLE': { label: '待机动作', group: 'idle' },
+  '脱捕': { label: '小表演', group: 'idle' },
   '默认手切举手': { label: '举起手', group: 'gesture', gesture: '举手', direction: 'on' },
   '举手切默认手': { label: '放下手', group: 'gesture', gesture: '举手', direction: 'off' },
   '竖手指切出来动画': { label: '竖手指', group: 'gesture', gesture: '竖手指', direction: 'on' },

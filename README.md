@@ -22,8 +22,24 @@ DeepSeek 的 Q 版蓝发少女形象，安静地待在屏幕角落，陪你工�
 ## 环境要求
 
 - **Windows**（窗口层级 / 点击穿透依赖 Win32 API）
-- **Node.js ≥ 18**（含 npm）
+- **Node.js ≥ 22.12**（含 npm）
 - **Git**（仅 clone 仓库时需要）
+- **交互式桌面会话**（必须在正常桌面里双击启动，见下方注意事项）
+
+## 部署注意事项（重要）
+
+新手或自动化部署时最容易踩坑的地方，务必先读：
+
+1. **Node.js 版本必须 ≥ 22.12**：Electron 45.5 的安装脚本要求 Node ≥ 22.12.0，低于此版本 `npm install` 可能报错或 Electron 二进制装不上。
+2. **必须在正常桌面环境启动，不要用沙箱 / 非交互环境**：从 AI 助手、远程终端、服务进程等环境拉起（尤其是带 `--no-sandbox`）会导致 Windows **拒绝创建系统托盘图标**，日志报 `Unable to create status tray icon`。这是系统限制，无法用代码解决——请在桌面双击 `start.bat` 启动。
+3. **不要直接双击 `electron.exe`**：请一律用 `start.bat`（或 `npm start`）。直接运行 `electron.exe` 既不带应用路径，又可能继承 `ELECTRON_RUN_AS_NODE=1`（来自其它 Electron 环境），会以 Node 模式运行、无窗口直接退出。
+4. **确认 npm 会执行依赖的安装脚本**：若 npm 配了 `ignore-scripts=true` 或启用了 `install-scripts` 白名单，Electron 二进制、esbuild、koffi 的原生模块会被跳过，启动时报 `Electron not found`。安装前确认 `npm config get ignore-scripts` 为 `false`。
+5. **模型文件不在仓库里**：出于许可要求，模型（`.moc3` / 贴图 / 表情 / 动作）不随仓库分发，需自行获取后运行 `npm run prepare:model`（见下文「快速开始」第 3 步）。
+6. **若仓库是下载 ZIP 解压得到的（非 `git clone`）**：解压后所有文件（含 `start.bat`、`node_modules\electron\dist\electron.exe`）都带「来源标记」（Mark of the Web），双击 `start.bat` 或启动 Electron 时会弹「无法验证发布者」。请在项目目录先执行一次整体解封：
+   ```powershell
+   Get-ChildItem -Recurse -File . | Unblock-File
+   ```
+   （`git clone` 得到的仓库没有此标记，可跳过这一步。`start.bat` 每次启动也会自动解封 Electron 二进制。）
 
 ## 快速开始
 
@@ -66,6 +82,10 @@ npm run prepare:model
 
 ### 4. 启动
 
+> ⚠️ **请务必在正常的桌面环境里启动，不要在沙箱 / 非交互环境里启动。**
+>
+> 如果从 AI 助手、远程终端、服务进程或其它沙箱 / 非交互环境里拉起桌宠（尤其是带 `--no-sandbox` 参数），Windows 会**拒绝创建系统托盘图标**，日志会报 `Unable to create status tray icon`。这是 Windows 的系统限制，**无法靠代码解决**。请在**桌面**里双击 `start.bat` 启动。
+
 - **双击 `start.bat`**（最简单，会自动构建并启动），或：
 - 命令行：`npm start`
 
@@ -73,14 +93,18 @@ npm run prepare:model
 
 ## 常见问题
 
-- **Windows 弹出「未经验证的发布者」/「Windows 已保护你的电脑」**：这是 npm 下载的 Electron 二进制带「来源标记」（Mark of the Web）触发的 SmartScreen 拦截。`start.bat` 已自动解除该标记；若仍出现，手动执行一次：
+- **Windows 弹出「无法验证发布者」/「未经验证的发布者」/「Windows 已保护你的电脑」**：根因是 npm 下载的 Electron 二进制**未签名**且带「来源标记」（Mark of the Web）。`start.bat` 已自动 `Unblock` 解除该标记；若仍出现，手动执行一次：
   ```powershell
   Get-ChildItem -Recurse node_modules\electron\dist -File | Unblock-File
   ```
+  说明：Electron 的开发版二进制本身无代码签名，解除标记后即可正常运行；这是开发版正常现象，并非病毒。
 - **启动后没窗口**：多半是 `ELECTRON_RUN_AS_NODE=1` 导致 Electron 以纯 Node 模式运行（该变量会让 electron.exe 当 node 用、直接退出）。`start.bat` 已自动清除它；只有**直接运行 `electron.exe`** 或从继承该变量的环境（如某些 AI/终端）启动时才会复现，请一律改用 `start.bat` 启动。
 - **提示「模型源未找到」**：未下载模型，或 `LIVE2D_SOURCE` 路径不对，见「准备模型资源」。
 - **桌宠空白、看不到角色**：模型未生成，请运行 `npm run prepare:model`。
-- **托盘图标看不到**：先点任务栏的「^」展开溢出区看看（Windows 会把新图标收进溢出区）；若图标是**空白**的，说明 `assets/icon.png` 未生成，运行 `npm run prepare:model` 即可。
+- **托盘图标看不到**：分三种情况排查——
+  1. 先点任务栏的「^」展开溢出区（Windows 会把新图标收进溢出区）。
+  2. 若图标是**空白**的，说明 `assets/icon.png` 未生成，运行 `npm run prepare:model` 即可。
+  3. 若在**沙箱 / 非交互环境**里启动（例如由 AI 助手、远程终端、服务进程拉起，或带 `--no-sandbox` 启动），Windows 会拒绝创建托盘图标，日志会出现 `Unable to create status tray icon`。这是系统限制，无法靠代码解决——请改在桌面正常**双击 `start.bat`** 启动。
 - **Electron 下载慢/失败**：`ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm install` 跳过（Electron 已预置在依赖中）。
 - **依赖缺失报错（cannot find module）**：未运行 `npm install`。
 
