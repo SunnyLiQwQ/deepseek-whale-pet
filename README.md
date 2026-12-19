@@ -73,13 +73,14 @@ npm run prepare:model
 
 ## 常见问题
 
-- **启动后没窗口**：多半是 `ELECTRON_RUN_AS_NODE=1` 导致 Electron 以纯 Node 模式运行，请先清除：
+- **Windows 弹出「未经验证的发布者」/「Windows 已保护你的电脑」**：这是 npm 下载的 Electron 二进制带「来源标记」（Mark of the Web）触发的 SmartScreen 拦截。`start.bat` 已自动解除该标记；若仍出现，手动执行一次：
   ```powershell
-  Remove-Item Env:ELECTRON_RUN_AS_NODE -ErrorAction SilentlyContinue
+  Get-ChildItem -Recurse node_modules\electron\dist -File | Unblock-File
   ```
+- **启动后没窗口**：多半是 `ELECTRON_RUN_AS_NODE=1` 导致 Electron 以纯 Node 模式运行（该变量会让 electron.exe 当 node 用、直接退出）。`start.bat` 已自动清除它；只有**直接运行 `electron.exe`** 或从继承该变量的环境（如某些 AI/终端）启动时才会复现，请一律改用 `start.bat` 启动。
 - **提示「模型源未找到」**：未下载模型，或 `LIVE2D_SOURCE` 路径不对，见「准备模型资源」。
 - **桌宠空白、看不到角色**：模型未生成，请运行 `npm run prepare:model`。
-- **托盘图标空白**：`assets/icon.png` 未生成，运行 `npm run prepare:model` 即可。
+- **托盘图标看不到**：先点任务栏的「^」展开溢出区看看（Windows 会把新图标收进溢出区）；若图标是**空白**的，说明 `assets/icon.png` 未生成，运行 `npm run prepare:model` 即可。
 - **Electron 下载慢/失败**：`ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm install` 跳过（Electron 已预置在依赖中）。
 - **依赖缺失报错（cannot find module）**：未运行 `npm install`。
 
