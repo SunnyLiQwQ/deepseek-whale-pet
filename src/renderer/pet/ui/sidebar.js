@@ -8,6 +8,7 @@ export class Sidebar {
     this.onAction = onAction;
     this.onVisibilityChange = onVisibilityChange;
     this.visible = false;
+    this._transitionUntil = 0;
     this._hideTimer = null;
     this.settings = { sidebarOnHover: true, locked: !!isLocked, zOrder: zOrder ?? 0, passthrough: false };
 
@@ -29,6 +30,7 @@ export class Sidebar {
     if (s.locked !== undefined) this.settings.locked = s.locked;
     if (s.zOrder !== undefined) this.settings.zOrder = s.zOrder;
     if (s.passthrough !== undefined) this.settings.passthrough = s.passthrough;
+    if (s.sidebarPosition !== undefined) this.el.dataset.pos = s.sidebarPosition;
     this.render();
   }
 
@@ -50,6 +52,7 @@ export class Sidebar {
     const wasVisible = this.visible;
     this.el.classList.add('show');
     this.visible = true;
+    this._transitionUntil = Date.now() + 200; // cover the 180ms CSS transition
     if (!wasVisible && this.onVisibilityChange) this.onVisibilityChange(true);
   }
 
@@ -62,10 +65,16 @@ export class Sidebar {
     const wasVisible = this.visible;
     this.el.classList.remove('show');
     this.visible = false;
-    if (wasVisible && this.onVisibilityChange) this.onVisibilityChange(false);
+    if (wasVisible) {
+      this._transitionUntil = Date.now() + 200; // keep the shape during the fade/slide-out
+      if (this.onVisibilityChange) this.onVisibilityChange(false);
+    }
   }
 
   _cancelHide() { if (this._hideTimer) { clearTimeout(this._hideTimer); this._hideTimer = null; } }
+
+  /** True while a show/hide CSS transition is still in flight (used to keep the window shape covering it). */
+  isTransitioning() { return Date.now() < this._transitionUntil; }
 
   /** Screen-space rect of the sidebar (in DIP, matching cursor coords). */
   screenRect() {

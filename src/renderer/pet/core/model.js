@@ -12,16 +12,30 @@ const FULL = { x: 158.98, y: 541.78, w: 3588.9, h: 6792.6 };
 
 // The HEAD/FACE region (crop around the eyes/mouth). The full body is a very tall
 // chibi figure with huge twin-tails; showing more makes the face look small and lost
-// in hair. We crop to the head+shoulders so expressions are clearly visible.
-// Measured from drawable vertices: head y=542..1920, shoulders y=1920..2600, x=684..3068.
-const HEAD = { x: 684, y: 542, w: 2384, h: 2058 };
+// in hair. We crop to the head + chest (bust-up) so expressions are clearly visible.
+// Measured from drawable vertices: head y=542..1920, chest y=1920..2142, x=684..3068.
+const HEAD = { x: 684, y: 542, w: 2384, h: 1600 };
 
 // The canvas center equals anchor (0.5, 0.5) -> pivot point.
 const PIVOT = { x: 1874.5, y: 3848.5 };
 
-// Which region the window displays. Default: head/shoulders (face clearly visible).
-// Users can switch to full-body via a setting later if desired.
-const VIEW = HEAD;
+// Which region the window displays. The user controls this with a slider between
+// "full body" (全身, z=0) and "head/shoulders" (半身, z=1); lerpView interpolates the
+// visible region between the two measured extremes.
+function lerpView(z) {
+  return {
+    x: FULL.x + (HEAD.x - FULL.x) * z,
+    y: FULL.y + (HEAD.y - FULL.y) * z,
+    w: FULL.w + (HEAD.w - FULL.w) * z,
+    h: FULL.h + (HEAD.h - FULL.h) * z
+  };
+}
+
+// Fraction of the window the view may occupy. The head's top edge coincides with the
+// crop's top edge, and gaze sway + idle motions move the head/twin-tails past the
+// resting outline, so a near-full fill clips them. A smaller fill leaves headroom so
+// the character can move without hitting the window edge.
+const FIT = 0.82;
 
 export class PetModel {
   constructor({ canvas, modelUrl }) {
@@ -35,6 +49,7 @@ export class PetModel {
     this.hitMask = null; // { width, height, alpha: Uint8Array }
     this._scale = 1;
     this._position = { x: 0, y: 0 };
+    this.view = HEAD; // visible region; updated by setViewZoom()
     this.expressions = (manifest.expressions || []).map((e) => e.id);
     this.gestures = manifest.gestures || {};
     this.motions = manifest.motions || [];
@@ -176,18 +191,36 @@ export class PetModel {
     const W = app.screen.width;
     const H = app.screen.height;
     if (W <= 0 || H <= 0) return;
-    const s = Math.min((W * 0.94) / VIEW.w, (H * 0.94) / VIEW.h);
+    const view = this.view || HEAD;
+    const s = Math.min((W * FIT) / view.w, (H * FIT) / view.h);
     this.model.scale.set(s);
     const tx = W / 2;
     const ty = H * 0.5;
-    const cx = VIEW.x + VIEW.w / 2;
-    const cy = VIEW.y + VIEW.h / 2;
+    const cx = view.x + view.w / 2;
+    const cy = view.y + view.h / 2;
     const modelX = tx - (cx - PIVOT.x) * s;
     const modelY = ty - (cy - PIVOT.y) * s;
     this.model.x = modelX;
     this.model.y = modelY;
     this._scale = s;
     this._position = { x: modelX, y: modelY };
+  }
+
+  /**
+   * Set how much of the model is shown: 0 = full body (全身), 1 = head/shoulders (半身).
+   * Interpolates the visible region and re-fits the model (and rebuilds the hit mask)
+   * so the change applies immediately. Safe to call before the model is loaded.
+   */
+  setViewZoom(z) {
+    const n = Number(z);
+    const val = Number.isFinite(n) ? n : 1; // default 100% (half-body)
+    // viewZoom spans 0 (0%, full body) .. 1 (100%, head/chest bust-up).
+    const p = Math.min(1, Math.max(0, val));
+    this.view = lerpView(p);
+    if (this.model && this.app) {
+      this.fit();
+      this._scheduleMaskRebuild();
+    }
   }
 
   /** Convert a window-pixel coordinate into model-local (canvas) coordinates. */
@@ -201,7 +234,8 @@ export class PetModel {
   /**
    * Render the model to a window-sized offscreen texture and read back an alpha mask
    * used for hit-testing (the moc3 has no HitAreas). The mask is in WINDOW CSS pixels,
-   * so isOpaqueAt and toShapeRects map 1:1 to the window.
+   * so isOpaqueAt maps 1:1 to the window. Built once at load and on resize; it does NOT
+   * need to track motion because the window shape now comes from drawable vertices.
    *
    * We render the whole stage (no `region` crop) to avoid corrupting Live2D clipping
    * masks, at the window's current CSS size.
@@ -244,34 +278,60 @@ export class PetModel {
   }
 
   /**
-   * Return the window shape as a single bounding rectangle of all opaque pixels.
-   * A single rect avoids the visible "transparent halo"/gaps that a multi-rect
-   * outline approximation produces during motion, at the cost of including some
-   * transparent margin around the character (which is fine for a desktop pet).
+   * Return the window shape as the on-screen bounding box of the character's drawables.
+   * Computed from the *deformed* drawable vertices on every call (cheap, no GPU readback)
+   * so it tracks the current pose — gaze sway, idle motions, the click squash — without
+   * clipping the head/twin-tails. Off-screen parts (the body below the crop, the outer
+   * twin-tails) are clipped to the window bounds, mirroring what is actually rendered.
+   * A single rect keeps some transparent margin but avoids multi-rect outline gaps.
    */
   toShapeRects() {
-    const mask = this.hitMask;
-    if (!mask) return [];
-    const { width: mw, height: mh } = mask;
-    let minX = mw, minY = mh, maxX = -1, maxY = -1;
-    for (let y = 0; y < mh; y++) {
-      for (let x = 0; x < mw; x++) {
-        if (mask.alpha[y * mw + x] > 24) {
-          if (x < minX) minX = x;
-          if (x > maxX) maxX = x;
-          if (y < minY) minY = y;
-          if (y > maxY) maxY = y;
-        }
+    const model = this.model;
+    if (!model || !this.app) return [];
+    const internal = model.internalModel;
+    const core = internal && internal.coreModel;
+    if (!core) return [];
+    let count = 0;
+    let opacities = null;
+    try {
+      const raw = core.getModel();
+      if (raw && raw.drawables && raw.drawables.opacities) {
+        count = raw.drawables.ids ? raw.drawables.ids.length : raw.drawables.opacities.length;
+        opacities = raw.drawables.opacities;
       }
+    } catch {
+      count = 0;
+    }
+    if (!count) return [];
+    const W = this.app.screen.width;
+    const H = this.app.screen.height;
+    const s = this._scale;
+    // screen = position + (local - PIVOT) * scale  =>  screen = (pos - PIVOT*s) + local*s
+    const ox = this._position.x - PIVOT.x * s;
+    const oy = this._position.y - PIVOT.y * s;
+    const b = { x: 0, y: 0, width: 0, height: 0 };
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (let i = 0; i < count; i++) {
+      if (opacities && opacities[i] <= 0) continue; // hidden drawable (e.g. forced-off ahoge)
+      internal.getDrawableBounds(i, b);
+      const x0 = Math.max(0, ox + b.x * s);
+      const y0 = Math.max(0, oy + b.y * s);
+      const x1 = Math.min(W, ox + (b.x + b.width) * s);
+      const y1 = Math.min(H, oy + (b.y + b.height) * s);
+      if (x1 <= x0 || y1 <= y0) continue; // entirely off-screen
+      if (x0 < minX) minX = x0;
+      if (y0 < minY) minY = y0;
+      if (x1 > maxX) maxX = x1;
+      if (y1 > maxY) maxY = y1;
     }
     if (maxX < 0 || maxY < 0) return [];
-    // Slight inset so a single antialiased row/column doesn't clip the visible edge.
+    // Slight outward pad so a single antialiased edge doesn't clip the visible outline.
     const pad = 1;
     const x = Math.max(0, minX - pad);
     const y = Math.max(0, minY - pad);
-    const w = Math.min(mw, maxX + pad) - x;
-    const h = Math.min(mh, maxY + pad) - y;
-    return [{ x, y, width: w, height: h }];
+    const w = Math.min(W, maxX + pad) - x;
+    const h = Math.min(H, maxY + pad) - y;
+    return [{ x: Math.round(x), y: Math.round(y), width: Math.round(w), height: Math.round(h) }];
   }
 
   /**

@@ -7,9 +7,7 @@ const ACTION_TYPES = {
   '脱捕': 'motion',
   '举手': 'gesture',
   '狗尾草': 'gesture',
-  '竖手指': 'gesture',
-  '黑框眼镜': 'expression',
-  '钢盆': 'expression'
+  '竖手指': 'gesture'
 };
 
 export class BehaviorController {

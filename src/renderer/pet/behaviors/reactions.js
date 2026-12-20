@@ -9,13 +9,15 @@
 //   - weight:     relative probability (default 1)
 export const reactions = [
   { weight: 1, expression: '脸红', text: '唔…', holdMs: 1400 },
-  { weight: 1, expression: '爱心眼', text: '♡', holdMs: 1500 },
+  { weight: 1, expression: '爱心眼', text: '最喜欢你啦！', holdMs: 1500 },
   { weight: 1, expression: '＞＜', text: '别戳啦！', holdMs: 1200 },
   { weight: 1, expression: '圈圈眼', text: '晕乎乎的…', holdMs: 1600 },
   { weight: 1, expression: '屑屑眼', text: '哼哼～', holdMs: 1400 },
   { weight: 1, expression: '流泪', text: '呜…', holdMs: 1600 },
   { weight: 1, expression: '黑脸', text: '变态', holdMs: 1400 },
   { weight: 1, expression: '加载', text: '......', holdMs: 1600 },
+  { weight: 1, expression: '黑框眼镜', text: '机智如我', holdMs: 1500 },
+  { weight: 1, expression: '钢盆', text: '哦鲸鲸', holdMs: 1500 },
   // Kept for reference. Weight 0 means it is never picked; the user controls which
   // expressions may play through the 点击表情 list in settings.
   { weight: 0, expression: null, text: '早上好呀～', holdMs: 900 }

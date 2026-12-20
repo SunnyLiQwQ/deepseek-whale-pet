@@ -97,8 +97,14 @@ function bringToFront(win) {
   const f = native(); if (!f || !win) return false;
   const hwnd = hwndOf(win);
   try {
-    // HWND_TOP = 0n
-    return !!f.SetWindowPos(hwnd, 0n, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    // A plain SetWindowPos(HWND_TOP) can be ignored when another process holds the
+    // foreground. Bounce through HWND_TOPMOST -> HWND_NOTOPMOST instead: HWND_TOPMOST
+    // only changes the z-order band (no activation/foreground permission required),
+    // so it reliably lands above the foreground window, and the second call drops the
+    // window back into the normal band (above all non-topmost windows) without focus.
+    const flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
+    f.SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, flags);
+    return !!f.SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, flags);
   } catch { return false; }
 }
 

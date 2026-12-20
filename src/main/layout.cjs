@@ -1,5 +1,5 @@
 // Window layout constants + position helpers (pure functions, unit-testable without Electron).
-// Head+shoulders view is ~1.16:1 (2384x2058), so the base window is slightly wide.
+// Head+chest view is ~1.49:1 (2384x1600), so the base window is slightly wide.
 const BASE_WIDTH = 380;
 const BASE_HEIGHT = 340;
 
@@ -14,7 +14,9 @@ function computeBounds(workArea, position, scale) {
 function capturePosition(bounds, workArea) {
   const nx = (bounds.x - workArea.x) / Math.max(1, workArea.width - bounds.width);
   const ny = (bounds.y - workArea.y) / Math.max(1, workArea.height - bounds.height);
-  return { x: Math.min(1, Math.max(0, nx)), y: Math.min(1, Math.max(0, ny)) };
+  // No [0,1] clamp: the pet may be dragged off-screen, but the saved coordinate
+  // should still track the true position so it round-trips exactly.
+  return { x: nx, y: ny };
 }
 
 module.exports = { BASE_WIDTH, BASE_HEIGHT, computeBounds, capturePosition };

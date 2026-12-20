@@ -7,6 +7,7 @@ const win32 = require('./win32.cjs');
 const { getStore } = require('./store-access.cjs');
 const { registerScheme, serveApp } = require('./protocol.cjs');
 const { THEMES } = require('../shared/settings.cjs');
+const { validateConfigSettings } = require('./settings-store.cjs');
 
 const APP_ID = 'com.deepseek.whale-pet';
 const IS_DEV = process.argv.includes('--dev');
@@ -18,6 +19,7 @@ registerScheme();
 let petWin = null;
 let settingsWin = null;
 let tray = null;
+let traySupported = false; // whether the tray icon can actually be created/displayed
 let cursorTimer = null;
 let lastCursor = { x: 0, y: 0 };
 let movingUntil = 0;
@@ -119,6 +121,14 @@ function broadcast(channel, payload) {
 
 function updateSettings(patch) {
   const prev = store.load();
+  // Passthrough needs a usable tray (it's the only way to recover from click-through
+  // mode). If the tray can't be created, reject the passthrough change so the user is
+  // never locked out.
+  if (patch && patch.passthrough === true && !prev.passthrough && !createTray()) {
+    const p = { ...patch };
+    delete p.passthrough;
+    patch = p;
+  }
   const next = store.save(patch);
   if (next.zOrder !== prev.zOrder) applyZOrder(next.zOrder);
   if (next.scale !== prev.scale || next.position.x !== prev.position.x || next.position.y !== prev.position.y) applyGeometry(next);
@@ -156,7 +166,7 @@ function openSettings(tab) {
   }
   settingsWin = new BrowserWindow({
     width: 560, height: 740, minWidth: 460, minHeight: 560,
-    frame: false, backgroundColor: '#f5f6f9', show: false, title: 'Deepseek Whale Pet · 设置',
+    frame: false, backgroundColor: '#f5f6f9', show: false, title: 'Deepseek Whale Pet v' + app.getVersion() + ' · 设置',
     webPreferences: {
       preload: path.join(__dirname, '..', 'preload', 'settings-preload.cjs'),
       contextIsolation: true, nodeIntegration: false, sandbox: false
@@ -166,7 +176,7 @@ function openSettings(tab) {
   settingsWin.loadURL('pet://app/dist/settings/index.html');
   settingsWin.once('ready-to-show', () => {
     settingsWin.show(); settingsWin.focus();
-    settingsWin.webContents.send('settings:init', { settings: store.load(), themes: THEMES, tab: tab || 'general' });
+    settingsWin.webContents.send('settings:init', { settings: store.load(), themes: THEMES, tab: tab || 'general', version: app.getVersion(), traySupported });
   });
   // Reuse the window: hide instead of destroy, so reopening is instant and reliable.
   settingsWin.on('close', (e) => {
@@ -261,20 +271,26 @@ function buildTrayMenu() {
 }
 
 function createTray() {
-  if (tray && !tray.isDestroyed()) return;
-  const s = store.load();
-  // Passthrough mode always keeps the tray (it's the only way to open settings then).
-  if (!s.showTray && !s.passthrough) return;
+  if (tray && !tray.isDestroyed()) { traySupported = true; return true; }
+  const icon = loadTrayIcon();
+  if (icon.isEmpty()) {
+    traySupported = false;
+    console.warn('[tray] icon is empty — 隐身模式不可用');
+    return false;
+  }
   try {
-    const icon = loadTrayIcon();
     tray = new Tray(icon);
     tray.setToolTip('Deepseek Whale Pet');
     tray.setContextMenu(buildTrayMenu());
     tray.on('double-click', () => openSettings('general'));
+    traySupported = true;
     console.log('[tray] created');
+    return true;
   } catch (err) {
+    traySupported = false;
     console.warn('[tray] unavailable:', err.message);
-    console.warn('[tray] The system tray cannot be created in a sandboxed / non-interactive environment (e.g. launched from an AI agent or a service). Launch normally by double-clicking start.bat on the desktop instead.');
+    console.warn('[tray] 系统托盘无法创建（沙箱/非交互环境）——隐身模式不可用。请双击 start.bat 正常启动。');
+    return false;
   }
 }
 
@@ -365,6 +381,52 @@ function registerIpc() {
     updateSettings({ position: { x: 1, y: 1 } });
     return true;
   });
+  ipcMain.handle('settings:export-config', async () => {
+    const win = settingsWin && !settingsWin.isDestroyed() ? settingsWin : undefined;
+    const r = await dialog.showSaveDialog(win, {
+      title: '导出偏好配置',
+      defaultPath: 'whale-pet-config.json',
+      filters: [{ name: 'JSON 配置', extensions: ['json'] }]
+    });
+    if (r.canceled || !r.filePath) return { ok: false, canceled: true };
+    try {
+      fs.writeFileSync(r.filePath, JSON.stringify({ version: app.getVersion(), settings: store.load() }, null, 2), 'utf8');
+      return { ok: true, path: r.filePath, version: app.getVersion() };
+    } catch (err) {
+      return { ok: false, message: '导出失败：' + err.message };
+    }
+  });
+  ipcMain.handle('settings:import-config', async () => {
+    const win = settingsWin && !settingsWin.isDestroyed() ? settingsWin : undefined;
+    const r = await dialog.showOpenDialog(win, {
+      title: '导入偏好配置',
+      properties: ['openFile'],
+      filters: [{ name: 'JSON 配置', extensions: ['json'] }]
+    });
+    if (r.canceled || !r.filePaths || !r.filePaths.length) return { ok: false, canceled: true };
+    const filePath = r.filePaths[0];
+    let parsed;
+    try {
+      parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    } catch (err) {
+      return { ok: false, message: '无法解析 JSON：' + err.message };
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return { ok: false, message: '文件内容不是有效的配置对象' };
+    }
+    const settingsObj = parsed.settings;
+    if (!settingsObj || typeof settingsObj !== 'object' || Array.isArray(settingsObj)) {
+      return { ok: false, message: '缺少 settings 对象' };
+    }
+    const version = parsed.version != null ? String(parsed.version) : null;
+    const { patch, errors } = validateConfigSettings(settingsObj);
+    if (errors.length) {
+      return { ok: false, errors, version };
+    }
+    const applied = Object.keys(patch);
+    if (applied.length) updateSettings(patch);
+    return { ok: true, applied, version };
+  });
   ipcMain.on('settings:drag-start', startSettingsDrag);
   ipcMain.on('settings:drag-end', stopSettingsDrag);
 }
@@ -388,6 +450,9 @@ app.whenReady().then(() => {
   registerIpc();
   createPetWindow();
   applyTray();
+  // Probe whether the tray can be created at all (for the 隐身模式 gate), even when
+  // "显示托盘图标" is off; release the probe tray afterwards if it isn't wanted.
+  if (!tray && createTray()) destroyTray();
   startCursorLoop();
   applyAutostart(store.load().autostart);
 });

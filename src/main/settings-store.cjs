@@ -1,7 +1,7 @@
 // Persistent settings: loads/validates settings.json from userData directory.
 const fs = require('node:fs');
 const path = require('node:path');
-const { DEFAULT_SETTINGS, IDLE_ACTIONS, CLICK_EXPRESSIONS, THEME_IDS } = require('../shared/settings.cjs');
+const { DEFAULT_SETTINGS, IDLE_ACTIONS, CLICK_EXPRESSIONS, THEME_IDS, SIDEBAR_POSITIONS } = require('../shared/settings.cjs');
 
 const clone = (v) => JSON.parse(JSON.stringify(v));
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -24,9 +24,11 @@ function merge(base, patch) {
 
 function normalize(input) {
   const s = merge(DEFAULT_SETTINGS, input);
-  s.position.x = clamp(Number(s.position.x) || 0, 0, 1);
-  s.position.y = clamp(Number(s.position.y) || 0, 0, 1);
+  s.position.x = clamp(Number(s.position.x) || 0, -10, 10);
+  s.position.y = clamp(Number(s.position.y) || 0, -10, 10);
   s.scale = clamp(Number(s.scale) || 0.8, 0.45, 1.8);
+  const vz = Number(s.viewZoom);
+  s.viewZoom = clamp(Number.isNaN(vz) ? 0.95 : vz, 0, 1);
   // opacity: 0.1..1; 0 is out of range, so `|| 1` fallback is safe.
   const op = Number(s.opacity);
   s.opacity = clamp(Number.isNaN(op) || op <= 0 ? 1 : op, 0.1, 1);
@@ -38,6 +40,7 @@ function normalize(input) {
   s.idleIntervalSeconds = clamp(Number(s.idleIntervalSeconds) || 45, 5, 60);
   s.reactionLevel = clamp(Number(s.reactionLevel), 0, 1);
   if (!THEME_IDS.includes(s.theme)) s.theme = 'white';
+  if (!SIDEBAR_POSITIONS.includes(s.sidebarPosition)) s.sidebarPosition = 'right';
   // idleActions: an array of allowed action ids; drop unknown ones.
   const validIds = IDLE_ACTIONS.map((a) => a.id);
   if (!Array.isArray(s.idleActions)) s.idleActions = validIds.slice();
@@ -47,6 +50,81 @@ function normalize(input) {
   if (!Array.isArray(s.clickExpressions)) s.clickExpressions = validClickIds.slice();
   else s.clickExpressions = s.clickExpressions.filter((id) => validClickIds.includes(id));
   return s;
+}
+
+// ------------------------------------------------------------------ config import
+// Strict validation for an imported config's `settings` object. Values must match the
+// schema (type + range) exactly; the import is applied only when there are no errors,
+// so a malformed file never mutates the current preferences. Missing keys are simply
+// left at their current value (partial import).
+
+const isFiniteNumber = (v) => typeof v === 'number' && Number.isFinite(v);
+
+const NUMERIC_RANGES = {
+  scale: [0.45, 1.8],
+  viewZoom: [0, 1],
+  opacity: [0.1, 1],
+  zOrder: [0, 2],
+  reactionLevel: [0, 1],
+  idleIntervalSeconds: [5, 60]
+};
+
+const BOOLEAN_KEYS = [
+  'visible', 'locked', 'lookAtCursor', 'idleMoves', 'sidebarOnHover',
+  'bubbles', 'showTray', 'rightClickSettings', 'passthrough', 'autostart'
+];
+
+function validateConfigValue(key, value) {
+  if (key === 'position') {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return { ok: false, reason: '应为 {x, y} 对象' };
+    const { x, y } = value;
+    if (!isFiniteNumber(x) || !isFiniteNumber(y)) return { ok: false, reason: 'x / y 应为数字' };
+    if (x < -10 || x > 10 || y < -10 || y > 10) return { ok: false, reason: 'x / y 超出允许范围' };
+    return { ok: true, value: { x, y } };
+  }
+  if (key in NUMERIC_RANGES) {
+    if (!isFiniteNumber(value)) return { ok: false, reason: '应为数字' };
+    const [lo, hi] = NUMERIC_RANGES[key];
+    if (key === 'zOrder') {
+      if (!Number.isInteger(value) || value < lo || value > hi) return { ok: false, reason: '应为整数 0 / 1 / 2' };
+    } else if (value < lo || value > hi) {
+      return { ok: false, reason: `应在 ${lo} ~ ${hi} 之间` };
+    }
+    return { ok: true, value };
+  }
+  if (BOOLEAN_KEYS.includes(key)) {
+    if (typeof value !== 'boolean') return { ok: false, reason: '应为布尔值（true / false）' };
+    return { ok: true, value };
+  }
+  if (key === 'theme') {
+    if (typeof value !== 'string' || !THEME_IDS.includes(value)) return { ok: false, reason: '未知主题' };
+    return { ok: true, value };
+  }
+  if (key === 'sidebarPosition') {
+    if (typeof value !== 'string' || !SIDEBAR_POSITIONS.includes(value)) return { ok: false, reason: '应为 right / left / top / bottom' };
+    return { ok: true, value };
+  }
+  if (key === 'idleActions' || key === 'clickExpressions') {
+    const valid = (key === 'idleActions' ? IDLE_ACTIONS : CLICK_EXPRESSIONS).map((a) => a.id);
+    if (!Array.isArray(value)) return { ok: false, reason: '应为数组' };
+    for (const id of value) {
+      if (typeof id !== 'string' || !valid.includes(id)) return { ok: false, reason: `含未知项「${String(id)}」` };
+    }
+    return { ok: true, value: value.slice() };
+  }
+  return { ok: false, reason: '未知参数' };
+}
+
+function validateConfigSettings(settingsObj) {
+  const patch = {};
+  const errors = [];
+  for (const [key, value] of Object.entries(settingsObj)) {
+    if (!(key in DEFAULT_SETTINGS)) { errors.push({ key, reason: '未知参数' }); continue; }
+    const r = validateConfigValue(key, value);
+    if (r.ok) patch[key] = r.value;
+    else errors.push({ key, reason: r.reason });
+  }
+  return { patch, errors };
 }
 
 function createSettingsStore(userDataDir) {
@@ -87,4 +165,4 @@ function createSettingsStore(userDataDir) {
   return { file, load, save, reset };
 }
 
-module.exports = { createSettingsStore, merge, normalize };
+module.exports = { createSettingsStore, merge, normalize, validateConfigSettings };

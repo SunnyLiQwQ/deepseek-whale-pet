@@ -46,6 +46,7 @@
 
     /* rows */
     .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; }
+    .row > div:first-child { flex: 1 1 auto; min-width: 0; }
     .row + .row { border-top: 1px solid var(--border); }
     .row .lab { font-size: 13px; }
     .row .sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
@@ -88,6 +89,17 @@
     button.btn.danger { color: var(--danger-text); }
     button.btn.danger:hover { border-color: var(--danger); color: var(--danger-text); }
 
+    /* import/export status */
+    .config-status { position: relative; margin-top: 10px; padding: 8px 28px 8px 12px; border-radius: 8px; font-size: 12px;
+      line-height: 1.7; }
+    #config-status-text { white-space: pre-wrap; word-break: break-all; }
+    .config-status.ok { background: rgba(63,157,98,0.12); color: #2a7a4a; border: 1px solid rgba(63,157,98,0.3); }
+    .config-status.err { background: rgba(229,72,77,0.10); color: #c0392b; border: 1px solid rgba(229,72,77,0.3); }
+    .config-status .config-close { position: absolute; top: 6px; right: 6px; width: 20px; height: 20px;
+      border: none; background: transparent; color: inherit; cursor: pointer; font-size: 13px;
+      border-radius: 6px; padding: 0; line-height: 1; }
+    .config-status .config-close:hover { background: rgba(0,0,0,0.10); }
+
     /* attribution */
     .credit { font-size: 11px; color: var(--muted); line-height: 1.7; }
     .credit a { color: var(--accent2); text-decoration: none; }
@@ -114,11 +126,11 @@
         <h2>窗口行为</h2>
         <div class="card">
           <div class="row">
-            <div><div class="lab">显示桌宠</div><div class="sub">与托盘菜单的「显示/隐藏」同步</div></div>
+            <div><div class="lab">显示桌宠</div><div class="sub">在桌面显示/隐藏桌宠</div></div>
             <label class="toggle"><input type="checkbox" id="visible" /><span class="sl"></span></label>
           </div>
           <div class="row">
-            <div><div class="lab">显示透明度</div><div class="sub">10% 几乎透明，100% 完全不透明</div></div>
+            <div><div class="lab">显示透明度</div><div class="sub">数值越小，桌宠显示越透明</div></div>
             <input type="range" id="opacity" min="0.1" max="1" step="0.05" />
             <span class="val" id="opacity-val">100%</span>
           </div>
@@ -127,21 +139,35 @@
             <label class="toggle"><input type="checkbox" id="locked" /><span class="sl"></span></label>
           </div>
           <div class="row">
-            <div><div class="lab">窗口大小</div><div class="sub">调整桌宠整体尺寸</div></div>
+            <div><div class="lab">窗口大小</div><div class="sub">调整桌宠窗口大小尺寸</div></div>
             <input type="range" id="scale" min="0.45" max="1.8" step="0.01" />
             <span class="val" id="scale-val">90%</span>
+          </div>
+          <div class="row">
+            <div><div class="lab">显示范围</div><div class="sub">数值越大，显示桌宠越大</div></div>
+            <input type="range" id="viewZoom" min="0" max="1" step="0.01" />
+            <span class="val" id="viewZoom-val">100%</span>
           </div>
           <div class="row">
             <div><div class="lab">悬停显示侧栏</div><div class="sub">鼠标移到桌宠上时显示快捷按钮</div></div>
             <label class="toggle"><input type="checkbox" id="sidebar" /><span class="sl"></span></label>
           </div>
           <div class="row">
+            <div><div class="lab">侧栏位置</div><div class="sub">悬停侧栏出现在桌宠的哪一侧</div></div>
+            <select id="sidebarPos">
+              <option value="right">右</option>
+              <option value="left">左</option>
+              <option value="top">上</option>
+              <option value="bottom">下</option>
+            </select>
+          </div>
+          <div class="row">
             <div><div class="lab">右键打开设置</div><div class="sub">右键桌宠时打开设置窗口</div></div>
             <label class="toggle"><input type="checkbox" id="rightclick" /><span class="sl"></span></label>
           </div>
           <div class="row">
-            <div><div class="lab">隐身模式</div><div class="sub">桌宠只显示、不响应任何鼠标操作，只跟随光标</div></div>
-            <label class="toggle"><input type="checkbox" id="passthrough" /><span class="sl"></span></label>
+            <div><div class="lab">移动到右下角</div><div class="sub">将桌宠移到屏幕右下角</div></div>
+            <button class="btn" id="btn-reset-pos">移到右下角</button>
           </div>
         </div>
       </section>
@@ -200,12 +226,29 @@
             <label class="toggle"><input type="checkbox" id="autostart" /><span class="sl"></span></label>
           </div>
           <div class="row">
-            <div><div class="lab">移动到右下角</div><div class="sub">将桌宠移到屏幕右下角</div></div>
-            <button class="btn" id="btn-reset-pos">移到右下角</button>
+            <div><div class="lab">隐身模式</div><div class="sub" id="passthrough-sub">桌宠只显示、不响应任何鼠标操作，只跟随光标</div></div>
+            <label class="toggle"><input type="checkbox" id="passthrough" /><span class="sl"></span></label>
           </div>
           <div class="actions" style="margin-top: 12px;">
             <button class="btn" id="btn-reset">恢复默认</button>
             <button class="btn danger" id="btn-quit">退出桌宠</button>
+          </div>
+        </div>
+      </section>
+
+      <section>
+        <h2>偏好配置</h2>
+        <div class="card">
+          <div class="row">
+            <div><div class="lab">导入/导出偏好设置文件</div><div class="sub">通过 json文件 保存或恢复偏好</div></div>
+            <div style="display:flex;gap:8px;">
+              <button class="btn" id="btn-import">导入</button>
+              <button class="btn" id="btn-export">导出</button>
+            </div>
+          </div>
+          <div id="config-status" class="config-status" hidden>
+            <span id="config-status-text"></span>
+            <button id="config-status-close" class="config-close" title="关闭">✕</button>
           </div>
         </div>
       </section>

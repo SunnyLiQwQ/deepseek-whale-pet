@@ -49,15 +49,18 @@ function applyTheme(themeId, themes) {
 // clicks pass through naturally. We no longer toggle setIgnoreMouseEvents — that was
 // the source of the "can't drag / sidebar unresponsive" bugs.
 
+let lastShapeKey = '';
 // Recompute and push the window shape = character outline (+ sidebar and bubble when
 // visible). Anything not in the shape is not clickable AND not displayed, so overlays
 // must be added here too.
 function updateShape() {
   if (!model.ready) return;
   const rects = model.toShapeRects();
-  if (sidebar.visible) {
+  if (sidebar.visible || sidebar.isTransitioning()) {
     const r = sidebar.screenRect();
-    if (r.width > 0) rects.push({ x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) });
+    // The show/hide transition slides the sidebar 12px in from its edge (left/right/
+    // top/bottom), so pad every side to cover the pre- and post-transition positions.
+    if (r.width > 0) rects.push({ x: Math.round(r.x - 14), y: Math.round(r.y - 14), width: Math.round(r.width + 28), height: Math.round(r.height + 28) });
   }
   if (bubble.visible) {
     const r = bubble.layoutRect();
@@ -66,7 +69,12 @@ function updateShape() {
     if (r.width > 0) rects.push({ x: Math.round(r.x - 10), y: Math.round(r.y - 10), width: Math.round(r.width + 20), height: Math.round(r.height + 22) });
   }
   // Only push if we actually have rects; otherwise keep the window's default full shape.
-  if (rects.length) window.pet.setShape(rects);
+  if (!rects.length) return;
+  // Skip no-op pushes so the periodic refresh below doesn't churn SetWindowRgn.
+  const key = JSON.stringify(rects);
+  if (key === lastShapeKey) return;
+  lastShapeKey = key;
+  window.pet.setShape(rects);
 }
 
 // Called from cursor poll: drives gaze (always) and sidebar show/hide (unless in
@@ -111,10 +119,14 @@ async function bootstrap() {
   sidebar.applySettings(settings);
 
   window.pet.onSettings((s) => {
+    const prevViewZoom = settings ? settings.viewZoom : undefined;
     settings = s;
     applyTheme(settings.theme, themes);
     behavior.applySettings(s);
     sidebar.applySettings(s);
+    if (s.viewZoom !== undefined && s.viewZoom !== prevViewZoom) {
+      model.setViewZoom(s.viewZoom);
+    }
     updateShape();
   });
   window.pet.onCursor((c) => {
@@ -123,6 +135,7 @@ async function bootstrap() {
   });
 
   try {
+    model.setViewZoom(settings.viewZoom); // set the visible region before init fits
     await model.init();
     model.lookNeutral();
     // No initial idle motion: the resting state is just standing and watching the
@@ -131,6 +144,13 @@ async function bootstrap() {
     document.getElementById('loading').style.display = 'none';
     // Trim the window to the character outline once the hit-mask is built.
     setTimeout(() => updateShape(), 200);
+    // The window shape is derived from the character's drawable vertices (cheap, no
+    // readback). The character moves (gaze sway, idle motions, the click squash), so
+    // refresh the outline frequently to keep it tracking the model without clipping.
+    setInterval(() => {
+      if (!model.ready) return;
+      updateShape();
+    }, 50);
   } catch (err) {
     console.error('[pet] model load failed:', err);
     document.getElementById('loading').textContent = '模型加载失败: ' + (err && err.message ? err.message : err);

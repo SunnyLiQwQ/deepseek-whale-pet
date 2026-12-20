@@ -22,11 +22,17 @@ test('capturePosition round-trips', () => {
 });
 
 test('normalize clamps out-of-range values', () => {
-  const s = normalize({ scale: 9, zOrder: 99, position: { x: -5, y: 7 } });
+  const s = normalize({ scale: 9, zOrder: 99, position: { x: -50, y: 50 } });
   assert.strictEqual(s.scale, 1.8);
   assert.strictEqual(s.zOrder, 2);
-  assert.strictEqual(s.position.x, 0);
-  assert.strictEqual(s.position.y, 1);
+  assert.strictEqual(s.position.x, -10);
+  assert.strictEqual(s.position.y, 10);
+});
+
+test('normalize keeps off-screen position (outside 0..1)', () => {
+  const s = normalize({ position: { x: 1.5, y: -0.3 } });
+  assert.strictEqual(s.position.x, 1.5);
+  assert.strictEqual(s.position.y, -0.3);
 });
 
 test('normalize keeps zOrder=0 (bottom) as a valid value', () => {

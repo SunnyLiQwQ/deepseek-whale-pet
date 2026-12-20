@@ -16,6 +16,8 @@ contextBridge.exposeInMainWorld('settingsApi', {
   quit: () => ipcRenderer.invoke('settings:quit'),
   confirm: (opts) => ipcRenderer.invoke('settings:confirm', opts),
   resetPosition: () => ipcRenderer.invoke('settings:reset-position'),
+  exportConfig: () => ipcRenderer.invoke('settings:export-config'),
+  importConfig: () => ipcRenderer.invoke('settings:import-config'),
   onChanged: (handler) => on('settings:changed', handler),
   onSetTab: (handler) => on('settings:set-tab', handler),
   dragMove: () => { ipcRenderer.send('settings:drag-start'); },

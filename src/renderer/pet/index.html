@@ -32,15 +32,23 @@
     }
     /* ---------------- sidebar ---------------- */
     #sidebar {
-      position: absolute; right: 8px; top: 50%; transform: translateY(-50%) translateX(12px);
-      display: flex; flex-direction: column; gap: 4px;
+      position: absolute;
+      display: flex; gap: 4px;
       padding: 5px 4px; border-radius: 14px;
       background: var(--glass); border: 1px solid var(--glass-border);
       backdrop-filter: blur(8px);
       opacity: 0; pointer-events: none;
       transition: opacity 0.18s ease, transform 0.18s ease;
     }
-    #sidebar.show { opacity: 1; pointer-events: auto; transform: translateY(-50%) translateX(0); }
+    #sidebar.show { opacity: 1; pointer-events: auto; }
+    #sidebar[data-pos="right"] { right: 24px; top: 50%; flex-direction: column; transform: translateY(-50%) translateX(12px); }
+    #sidebar[data-pos="right"].show { transform: translateY(-50%) translateX(0); }
+    #sidebar[data-pos="left"] { left: 24px; top: 50%; flex-direction: column; transform: translateY(-50%) translateX(-12px); }
+    #sidebar[data-pos="left"].show { transform: translateY(-50%) translateX(0); }
+    #sidebar[data-pos="top"] { top: 24px; left: 50%; flex-direction: row; transform: translateX(-50%) translateY(-12px); }
+    #sidebar[data-pos="top"].show { transform: translateX(-50%) translateY(0); }
+    #sidebar[data-pos="bottom"] { bottom: 8px; left: 50%; flex-direction: row; transform: translateX(-50%) translateY(12px); }
+    #sidebar[data-pos="bottom"].show { transform: translateX(-50%) translateY(0); }
     #sidebar button {
       width: 26px; height: 26px; border: none; border-radius: 8px;
       background: transparent; color: var(--btn); cursor: pointer;
@@ -53,7 +61,7 @@
     #sidebar button.danger:hover { background: #e5484d; color: #fff; }
     /* ---------------- bubble ---------------- */
     #bubble {
-      position: absolute; left: 50%; top: 4%; transform: translateX(-50%) translateY(6px);
+      position: absolute; left: 50%; top: 24px; transform: translateX(-50%) translateY(6px);
       padding: 7px 12px; border-radius: 12px;
       background: var(--glass); border: 1px solid var(--glass-border);
       color: var(--bubble-text); font-size: 13px; white-space: nowrap;
@@ -69,7 +77,7 @@
     <canvas id="stage"></canvas>
     <div id="loading">加载中…</div>
     <div id="bubble"></div>
-    <div id="sidebar">
+    <div id="sidebar" data-pos="right">
       <button data-action="lock" title="锁定 / 解锁拖动">🔒</button>
       <button data-action="topmost" title="置顶（始终在最前）">📌</button>
       <button data-action="passthrough" title="隐身">👻</button>
