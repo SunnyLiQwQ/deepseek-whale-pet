@@ -21,9 +21,19 @@ if not exist "node_modules\electron\dist\electron.exe" (
 )
 
 rem Unblock the Electron binary and its DLLs. Files downloaded by npm carry a
-rem Mark-of-the-Web that makes Windows warn "publisher could not be verified"
-rem for the unsigned Electron build; this removes that mark.
+rem Mark-of-the-Web, which triggers Windows' "Windows protected your PC" warning.
+rem Unblock-File removes that mark. (It does NOT remove the separate "publisher
+rem could not be verified" prompt, which Windows shows for any unsigned exe and
+rem is harmless - just click Run/Yes.)
 powershell -NoProfile -ExecutionPolicy Bypass -Command "$d='%~dp0node_modules\electron\dist'; if (Test-Path -LiteralPath $d) { Get-ChildItem -LiteralPath $d -Recurse -File | ForEach-Object { Unblock-File -LiteralPath $_.FullName -ErrorAction SilentlyContinue } }"
+
+rem If the project was extracted into a Low-integrity folder (for example an
+rem AI-agent sandbox workspace), Windows launches Electron at Low integrity and
+rem it crashes on startup (0x80000003) because it cannot write to %APPDATA%.
+rem Detect this via icacls and restore Medium integrity, which is inherited by
+rem every file below the project root.
+echo Checking folder integrity level...
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$d=(Get-Location).Path; $m = (& icacls $d 2>&1 | Out-String); if ($m -match 'Low Mandatory Level') { Write-Host 'Low-integrity folder detected, restoring Medium integrity...'; & icacls $d /setintegritylevel '(OI)(CI)M' /C /Q | Out-Null } else { Write-Host 'OK' }"
 
 rem build renderer
 echo Building renderer...

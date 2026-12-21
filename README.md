@@ -38,7 +38,7 @@ DeepSeek 的 Q 版蓝发少女形象，安静地待在屏幕角落，陪你工�
 3. **不要直接双击 `electron.exe`**：请一律用 `start.bat`（或 `npm start`）。直接运行 `electron.exe` 既不带应用路径，又可能继承 `ELECTRON_RUN_AS_NODE=1`（来自其它 Electron 环境），会以 Node 模式运行、无窗口直接退出。
 4. **确认 npm 会执行依赖的安装脚本**：若 npm 配了 `ignore-scripts=true` 或启用了 `install-scripts` 白名单，Electron 二进制、esbuild、koffi 的原生模块会被跳过，启动时报 `Electron not found`。安装前确认 `npm config get ignore-scripts` 为 `false`。
 5. **模型文件不在仓库里**：出于许可要求，模型（`.moc3` / 贴图 / 表情 / 动作）不随仓库分发，需自行获取后运行 `npm run prepare:model`（见下文「快速开始」第 3 步）。
-6. **若仓库是下载 ZIP 解压得到的（非 `git clone`）**：解压后所有文件（含 `start.bat`、`node_modules\electron\dist\electron.exe`）都带「来源标记」（Mark of the Web），双击 `start.bat` 或启动 Electron 时会弹「无法验证发布者」。请在项目目录先执行一次整体解封：
+6. **若仓库是下载 ZIP 解压得到的（非 `git clone`）**：解压后所有文件（含 `start.bat`、`node_modules\electron\dist\electron.exe`）都带「来源标记」（Mark of the Web），双击时会弹「Windows 已保护你的电脑」。请在项目目录先执行一次整体解封：
    ```powershell
    Get-ChildItem -Recurse -File . | Unblock-File
    ```
@@ -98,12 +98,13 @@ npm run prepare:model
 
 ## 常见问题
 
-- **Windows 弹出「无法验证发布者」/「未经验证的发布者」/「Windows 已保护你的电脑」**：根因是 npm 下载的 Electron 二进制**未签名**且带「来源标记」（Mark of the Web）。`start.bat` 已自动 `Unblock` 解除该标记；若仍出现，手动执行一次：
+- **Windows 弹出「Windows 已保护你的电脑」**：npm 下载的 Electron 二进制带「来源标记」（Mark of the Web）。`start.bat` 已自动 `Unblock` 解除该标记；若仍出现，手动执行一次：
   ```powershell
   Get-ChildItem -Recurse node_modules\electron\dist -File | Unblock-File
   ```
-  说明：Electron 的开发版二进制本身无代码签名，解除标记后即可正常运行；这是开发版正常现象，并非病毒。
+- **Windows 弹出「无法验证发布者」/「未经验证的发布者」**：Electron 开发版二进制**未签名**，Windows 对未签名的 exe 都会这样提示，属正常现象，点「运行 / 是」即可。`Unblock-File` **解除不了**这个提示（它只处理来源标记）；要彻底消除必须做代码签名，开发版没有，无需处理。
 - **启动后没窗口**：多半是 `ELECTRON_RUN_AS_NODE=1` 导致 Electron 以纯 Node 模式运行（该变量会让 electron.exe 当 node 用、直接退出）。`start.bat` 已自动清除它；只有**直接运行 `electron.exe`** 或从继承该变量的环境（如某些 AI/终端）启动时才会复现，请一律改用 `start.bat` 启动。
+- **双击 start.bat 没反应（或一闪而过）**：项目被放进了「低完整性」目录（例如 AI 助手的沙箱工作区 `default-workspace`），Electron 以低权限运行、无法写入 `%APPDATA%`，启动即崩溃（退出码 `0x80000003`）。`start.bat` 已内置检测与修复；若直接运行 `electron.exe` 仍失败，执行 `icacls . /setintegritylevel "(OI)(CI)M" /C /Q`，或把项目移到普通目录再启动。
 - **提示「模型源未找到」**：未下载模型，或 `LIVE2D_SOURCE` 路径不对，见「准备模型资源」。
 - **桌宠空白、看不到角色**：模型未生成，请运行 `npm run prepare:model`。
 - **托盘图标看不到**：分三种情况排查——

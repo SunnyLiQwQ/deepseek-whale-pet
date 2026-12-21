@@ -135,11 +135,21 @@ npm start
 
 ### 弹出「无法验证发布者」
 
-Electron 开发版二进制未签名且带「来源标记」所致。`start.bat` 已自动解封；若仍出现，手动执行：
+Electron 开发版二进制**未签名**，Windows 对未签名的 exe 都会弹这个提示，属正常现象，点「运行 / 是」即可，不影响使用。
+
+> `Unblock-File` 只能去掉文件自带的「来源标记」（对应「Windows 已保护你的电脑」那类拦截），**无法**消除「无法验证发布者」提示——要彻底消除必须对二进制做代码签名（开发版没有）。
+
+### 双击 start.bat 没反应（或一闪而过）
+
+多半是项目被放进了「低完整性」目录（例如 AI 助手的沙箱工作区 `default-workspace`）。低完整性目录里的 Electron 会以低权限运行，无法写入 `%APPDATA%`，启动即崩溃（退出码 `0x80000003`）。
+
+`start.bat` 已内置检测与修复：启动时会自动把项目目录恢复为「中完整性」。若直接运行 `electron.exe` 仍失败，手动执行：
 
 ```powershell
-Get-ChildItem -Recurse node_modules\electron\dist -File | Unblock-File
+icacls . /setintegritylevel "(OI)(CI)M" /C /Q
 ```
+
+或者干脆把项目移动到普通目录（如 `D:\apps\deepseek-whale-pet`）再启动。
 
 ### 启动后没有窗口
 

@@ -1,6 +1,6 @@
 {
   "name": "deepseek-whale-pet",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "description": "Deepseek Whale Pet — a Windows desktop pet built with Electron + PixiJS + Live2D Cubism",
   "author": "dsh-live2d",

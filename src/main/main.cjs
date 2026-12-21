@@ -27,6 +27,38 @@ let lastSendAt = 0;
 let quitting = false;
 let dragBase = null;
 
+// Fail fast when Electron cannot write to its userData directory. This happens
+// when the project was extracted into a Low-integrity folder (e.g. an AI-agent
+// sandbox workspace): the process inherits Low integrity, cannot create
+// Chromium's files under %APPDATA%, and crashes later with 0x80000003 (a silent
+// "double-click does nothing"). Detect it here and give a clear instruction
+// instead of a silent crash.
+function ensureUserDataWritable() {
+  try {
+    const dir = app.getPath('userData');
+    fs.mkdirSync(dir, { recursive: true });
+    const probe = path.join(dir, '.write-probe');
+    fs.writeFileSync(probe, 'ok');
+    fs.unlinkSync(probe);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+if (!ensureUserDataWritable()) {
+  dialog.showErrorBox(
+    'Deepseek Whale Pet 无法启动',
+    '无法写入应用数据目录（%APPDATA%\\deepseek-whale-pet）。\n\n' +
+    '这通常是因为项目被放在了“低完整性”目录里（例如 AI 助手的沙箱工作区），' +
+    '导致 Electron 以低权限运行。\n\n' +
+    '请把项目移动到普通目录（如 D:\\apps\\deepseek-whale-pet），\n' +
+    '或在项目目录执行：icacls . /setintegritylevel "(OI)(CI)M" /C /Q\n\n' +
+    '修复后重新双击 start.bat 启动。'
+  );
+  app.exit(1);
+}
+
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
