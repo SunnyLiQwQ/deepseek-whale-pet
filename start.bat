@@ -14,8 +14,19 @@ set "ELECTRON_RUN_AS_NODE="
 set "ELECTRON_SKIP_BINARY_DOWNLOAD=1"
 
 rem check dependencies
+rem electron@45 no longer downloads its binary in npm install, so try Electron's
+rem own installer once when dist is missing, then show clear instructions.
 if not exist "node_modules\electron\dist\electron.exe" (
-    echo [ERROR] Electron not found. Run: npm install
+    if exist "node_modules\electron\install.js" (
+        echo Electron binary not found. Downloading via node_modules\electron\install.js ...
+        call node node_modules\electron\install.js
+    )
+)
+if not exist "node_modules\electron\dist\electron.exe" (
+    echo [ERROR] Electron binary not found.
+    echo Run: npm install
+    echo If node_modules\electron exists but dist is missing, run:
+    echo     node node_modules\electron\install.js
     pause
     exit /b 1
 )

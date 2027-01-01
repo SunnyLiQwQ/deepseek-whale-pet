@@ -28,7 +28,7 @@
 > 详细步骤见 [INSTALL-HELP.md](INSTALL-HELP.md)
 
 1. 获取代码：`git clone` 或下载 ZIP 解压。
-2. 安装依赖：`npm install`。Electron 下载慢可先跳过二进制下载：PowerShell 下执行 `$env:ELECTRON_SKIP_BINARY_DOWNLOAD='1'; npm install`。
+2. 安装依赖：`npm install`。electron@45.5.0 自身不再下载二进制，本项目通过 postinstall 脚本自动检查并调用 Electron 的安装脚本补齐 `node_modules\electron\dist\electron.exe`。如果该文件缺失，手动执行 `node node_modules\electron\install.js`（或 `npx install-electron`）；设置 `ELECTRON_SKIP_BINARY_DOWNLOAD=1` 可跳过自动下载，但之后仍需手动运行该命令。
 3. 准备模型（必需，一次性）：将免费配布模型目录放在默认位置 `..\DeepSeekLive2D\DeepSeek`，或设置环境变量 `LIVE2D_SOURCE`，然后运行 `npm run prepare:model`。会生成完整贴图、低占用贴图（`*.low/` 与 `*.model3.low.json`）、托盘图标与渲染清单。
 4. 启动：双击 `start.bat`（推荐）或运行 `npm start`。
 
@@ -36,9 +36,9 @@
 
 ## 注意事项
 
-- **请在正常桌面中双击 `start.bat` 启动**：从 AI 助手、远程终端、服务或沙箱环境（尤其带 `--no-sandbox`）拉起会导致 Windows 拒绝创建托盘图标。
+- **建议在正常桌面中双击 `start.bat` 启动**：在低完整性 / 沙箱目录、非交互会话或带 `--no-sandbox` 启动时，Windows 可能拒绝创建托盘图标；中完整性、正常交互式桌面会话下从终端启动通常可以成功。
 - 不要直接双击 `electron.exe`：可能继承 `ELECTRON_RUN_AS_NODE=1` 或缺少应用路径。
-- 确认 npm 会执行安装脚本：`npm config get ignore-scripts` 应为 `false`。
+- 确认 npm 允许执行安装脚本：`npm config get ignore-scripts` 应为 `false`。npm 11 还提供 `allowScripts` 白名单（安装时可能提示 esbuild / koffi 的脚本未获批准）；可用 `npm install-scripts ls` 查看，按需 `npm install-scripts approve esbuild koffi`。本项目的 esbuild / koffi 原生二进制通常已随平台包提供，无需额外批准也能运行。
 - ZIP 下载的文件带来源标记，如弹「Windows 已保护你的电脑」，可先执行 `Get-ChildItem -Recurse -File . | Unblock-File`。
 - 「无法验证发布者」是未签名 Electron 的正常提示，点「运行 / 是」即可，`Unblock-File` 无法消除。
 - 低完整性目录（如 AI 工作区的 `default-workspace`）会导致启动崩溃（0x80000003）；`start.bat` 会自动检测并恢复中完整性，也可手动 `icacls . /setintegritylevel "(OI)(CI)M" /C /Q` 或换普通目录。
@@ -46,7 +46,7 @@
 ## 常见问题
 
 - **模型源未找到 / 桌宠空白**：未下载模型或 `LIVE2D_SOURCE` 路径不对，运行 `npm run prepare:model`。
-- **托盘图标看不到**：先展开任务栏溢出区；图标空白则运行 `npm run prepare:model`；沙箱环境请到桌面启动。
+- **托盘图标看不到**：先展开任务栏溢出区；图标空白则运行 `npm run prepare:model`；若在低完整性 / 沙箱 / 非交互会话中启动，可能无法创建托盘，请改到正常桌面会话启动。
 - **内存占用高**：开启低占用模式（设置→系统设置、托盘右键、侧栏电池图标）。
 - **任务管理器仍显示 Electron 图标**：`npm run build` 会自动替换 `electron.exe` 图标（重装依赖后自动重新打）。若任务管理器在补丁前已打开，请关闭后重新打开。
 

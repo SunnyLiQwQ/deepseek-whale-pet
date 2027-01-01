@@ -22,7 +22,7 @@
 | 操作系统 | Windows 10 / 11（桌宠依赖 Win32 API） |
 | Node.js | ≥ 22.12（含 npm） |
 | Git | 可选，仅 clone 仓库时需要 |
-| 桌面会话 | 正常登录的交互式桌面（不要用远程终端 / 服务 / 沙箱环境） |
+| 桌面会话 | 正常登录的交互式桌面（低完整性 / 沙箱 / 服务 / 非交互会话可能无法创建托盘） |
 
 检查 Node.js 版本（PowerShell 或 CMD）：
 
@@ -66,10 +66,17 @@ npm install
 
 这一步会安装 Electron、PixiJS、Live2D 运行库等依赖。
 
-注意两点：
+注意：
 
-- 若 Electron 下载缓慢或失败，可先用 `ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm install` 跳过二进制下载（Electron 二进制已随依赖提供）。
-- 确认 npm 没有关闭安装脚本：运行 `npm config get ignore-scripts`，结果应为 `false`；否则 Electron 二进制、esbuild、koffi 等原生模块不会被正确安装，启动时会报 `Electron not found`。
+- **Electron 二进制需要单独下载**：仓库锁定的是 `electron@45.5.0`，它自身没有 postinstall 脚本，`npm install` 只会安装 Electron 的 JS 包，不会自动下载二进制。本项目在 `package.json` 中增加了 `postinstall` 脚本（`scripts/ensure-electron.mjs`），会在 `npm install` 结束后检查 `node_modules\electron\dist\electron.exe`，缺失时自动调用 Electron 自带的 `install.js` 下载。
+- 安装完成后确认 `node_modules\electron\dist\electron.exe` 存在。如果仍然缺失，运行：
+  ```powershell
+  node node_modules\electron\install.js
+  ```
+  或 `npx install-electron`。再重复执行 `npm install` 不会下载二进制。
+- 若自动下载失败（网络问题），可先设置镜像再重试，例如 PowerShell：`$env:ELECTRON_MIRROR='https://npmmirror.com/mirrors/electron/'; node node_modules\electron\install.js`。也可以手动下载 `electron-v45.5.0-win32-x64.zip`，解压到 `node_modules\electron\dist`（确保其中有 `electron.exe`），并把 `electron.exe` 写入 `node_modules\electron\path.txt`（无换行）。
+- 设置 `ELECTRON_SKIP_BINARY_DOWNLOAD=1` 会跳过自动下载；之后仍需手动运行 `node node_modules\electron\install.js`。
+- 确认 npm 允许执行安装脚本：`npm config get ignore-scripts` 应为 `false`。npm 11 还有 `allowScripts` 白名单，安装时可能提示 `esbuild` / `koffi` 的安装脚本未获批准；可用 `npm install-scripts ls` 查看，按需 `npm install-scripts approve esbuild koffi`。本项目的 esbuild / koffi 原生二进制通常已随平台包提供，无需额外批准也能运行。
 
 ---
 
@@ -126,7 +133,7 @@ npm start
 
 启动后，大肥鱼会出现在屏幕右下角；右键点击桌宠或系统托盘图标可打开设置。
 
-> ⚠️ **务必在正常桌面环境启动**：从 AI 助手、远程终端、服务进程等环境拉起（尤其是带 `--no-sandbox`）会导致 Windows 拒绝创建系统托盘图标。请双击 `start.bat` 启动。
+> ⚠️ **建议在正常桌面环境启动**：在低完整性 / 沙箱目录、非交互会话或带 `--no-sandbox` 启动时，Windows 可能拒绝创建系统托盘图标。中完整性、正常交互式桌面会话下从终端（例如代理终端）运行 `start.bat` 通常也能正常创建托盘；若无法创建，请改为在正常桌面中双击 `start.bat`。
 
 ---
 
@@ -134,7 +141,13 @@ npm start
 
 ### 启动时报 `Electron not found`
 
-依赖未安装完整，运行 `npm install`。
+说明 `node_modules\electron\dist\electron.exe` 不存在。`electron@45.5.0` 不会在 `npm install` 时下载二进制，请运行：
+
+```powershell
+node node_modules\electron\install.js
+```
+
+或 `npx install-electron`。若 `node_modules\electron` 本身不存在，先运行 `npm install`。下载失败时可设置镜像或手动解压 Electron 压缩包（见「3. 安装依赖」）。
 
 ### 弹出「无法验证发布者」
 
@@ -170,4 +183,4 @@ icacls . /setintegritylevel "(OI)(CI)M" /C /Q
 
 1. 先点任务栏的「^」展开溢出区；
 2. 若图标空白，说明 `assets/icon.png` 未生成，运行 `npm run prepare:model`；
-3. 若在沙箱 / 非交互环境启动，Windows 会拒绝创建托盘图标，请改在桌面双击 `start.bat`。
+3. 若在低完整性 / 沙箱 / 非交互会话中启动，Windows 可能拒绝创建托盘图标，请改在正常桌面会话中双击 `start.bat`。
