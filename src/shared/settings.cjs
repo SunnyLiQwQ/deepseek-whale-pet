@@ -4,6 +4,71 @@
 //   - `settings`: CSS variables for the settings window
 //   - `sidebar`:  CSS variables for the pet's hover sidebar + speech bubble
 const THEMES = {
+  // Gradient themes: `bg` (settings window) and `glass` (pet sidebar + bubble) are
+  // CSS gradient values — both are applied via `background: var(...)`, so they work
+  // without any extra styling. Panels are semi-transparent white so the gradient
+  // shows through gently while keeping text readable. Listed first so they appear
+  // at the top of the theme dropdown.
+  bluewhite: {
+    label: '蓝白渐变',
+    settings: {
+      bg: 'linear-gradient(180deg, #cfe4ff 0%, #eaf3ff 55%, #ffffff 100%)',
+      panel: 'rgba(255,255,255,0.86)', panel2: 'rgba(232,243,255,0.92)', border: 'rgba(150,180,225,0.45)',
+      text: '#1f2b3a', muted: '#5f6f83', accent: '#3d7bd6',
+      'accent-soft': 'rgba(61,123,214,0.12)', accent2: '#2aa3b8',
+      danger: '#e5484d', 'danger-text': '#d13438', 'toggle-off': '#bccad9'
+    },
+    sidebar: {
+      glass: 'linear-gradient(180deg, #d6e9ff 0%, #ffffff 100%)', 'glass-border': 'rgba(120,160,220,0.45)',
+      accent: '#3d7bd6', btn: '#2f5fa8', 'btn-hover': 'rgba(61,123,214,0.12)',
+      'bubble-text': '#1f2b3a'
+    }
+  },
+  pinkwhite: {
+    label: '粉白渐变',
+    settings: {
+      bg: 'linear-gradient(180deg, #ffe0ec 0%, #fff0f6 55%, #ffffff 100%)',
+      panel: 'rgba(255,255,255,0.86)', panel2: 'rgba(253,236,243,0.92)', border: 'rgba(225,170,195,0.45)',
+      text: '#3a2530', muted: '#8a6b78', accent: '#d65a8a',
+      'accent-soft': 'rgba(214,90,138,0.14)', accent2: '#c0392b',
+      danger: '#e5484d', 'danger-text': '#d13438', 'toggle-off': '#e6c3d0'
+    },
+    sidebar: {
+      glass: 'linear-gradient(180deg, #ffe1ee 0%, #ffffff 100%)', 'glass-border': 'rgba(214,90,138,0.35)',
+      accent: '#d65a8a', btn: '#8a3a5e', 'btn-hover': 'rgba(214,90,138,0.12)',
+      'bubble-text': '#3a2530'
+    }
+  },
+  greenwhite: {
+    label: '绿白渐变',
+    settings: {
+      bg: 'linear-gradient(180deg, #d8f3e0 0%, #eefaf2 55%, #ffffff 100%)',
+      panel: 'rgba(255,255,255,0.86)', panel2: 'rgba(232,247,238,0.92)', border: 'rgba(150,200,170,0.45)',
+      text: '#243a2a', muted: '#6b8570', accent: '#3f9d62',
+      'accent-soft': 'rgba(63,157,98,0.14)', accent2: '#2aa3b8',
+      danger: '#e5484d', 'danger-text': '#d13438', 'toggle-off': '#c2dac9'
+    },
+    sidebar: {
+      glass: 'linear-gradient(180deg, #d9f4e2 0%, #ffffff 100%)', 'glass-border': 'rgba(120,190,150,0.45)',
+      accent: '#3f9d62', btn: '#2f6a48', 'btn-hover': 'rgba(63,157,98,0.12)',
+      'bubble-text': '#243a2a'
+    }
+  },
+  creamwhite: {
+    label: '米色渐变',
+    settings: {
+      bg: 'linear-gradient(180deg, #fdf0d5 0%, #fff8ea 55%, #ffffff 100%)',
+      panel: 'rgba(255,255,255,0.86)', panel2: 'rgba(255,246,230,0.92)', border: 'rgba(220,200,160,0.5)',
+      text: '#3a3326', muted: '#8a8070', accent: '#c07a3a',
+      'accent-soft': 'rgba(192,122,58,0.12)', accent2: '#3a9e8a',
+      danger: '#e5484d', 'danger-text': '#c0392b', 'toggle-off': '#d9d0c0'
+    },
+    sidebar: {
+      glass: 'linear-gradient(180deg, #fdf0d5 0%, #ffffff 100%)', 'glass-border': 'rgba(205,175,120,0.4)',
+      accent: '#c07a3a', btn: '#6b5a3a', 'btn-hover': 'rgba(192,122,58,0.12)',
+      'bubble-text': '#3a3326'
+    }
+  },
   white: {
     label: '白色',
     settings: {
@@ -92,6 +157,14 @@ const THEMES = {
 
 const THEME_IDS = Object.keys(THEMES);
 
+// Theme style grouping for the settings UI: 纯色 (solid) vs 渐变色 (gradient).
+// `theme` remains the single persisted theme id; the style is derived from it,
+// so existing configs / imports keep working unchanged.
+const THEME_STYLES = [
+  { id: 'solid', label: '纯色', defaultTheme: 'white', themes: ['white', 'black', 'cream', 'lightblue', 'pink', 'lightgreen'] },
+  { id: 'gradient', label: '渐变色', defaultTheme: 'bluewhite', themes: ['bluewhite', 'pinkwhite', 'greenwhite', 'creamwhite'] }
+];
+
 // The idle actions the character can perform automatically (in addition to the
 // always-on "just stand there and watch the cursor" idle). Each maps to a motion or
 // a gesture (which has on/off motions). "待机动作" itself is NOT in this list: it is
@@ -152,4 +225,4 @@ const Z_ORDER_OPTIONS = [
   { value: 0, label: '最底部', desc: '待在桌面底层，不挡工作' }
 ];
 
-module.exports = { DEFAULT_SETTINGS, IDLE_ACTIONS, CLICK_EXPRESSIONS, THEMES, THEME_IDS, Z_ORDER_LABELS, Z_ORDER_OPTIONS, SIDEBAR_POSITIONS };
+module.exports = { DEFAULT_SETTINGS, IDLE_ACTIONS, CLICK_EXPRESSIONS, THEMES, THEME_IDS, THEME_STYLES, Z_ORDER_LABELS, Z_ORDER_OPTIONS, SIDEBAR_POSITIONS };

@@ -2,6 +2,8 @@
 const $ = (id) => document.getElementById(id);
 let settings = null;
 let themes = null;
+let themeStyles = null;
+let renderedThemeStyle = null;
 let traySupported = true;
 
 // The idle actions the character can perform (order/ids must match IDLE_ACTIONS in
@@ -83,10 +85,27 @@ function buildClickChips() {
   }
 }
 
-function buildThemeSelect() {
+function buildThemeStyleSelect() {
+  const sel = $('themeStyle');
+  sel.innerHTML = '';
+  for (const s of themeStyles || []) {
+    const opt = document.createElement('option');
+    opt.value = s.id;
+    opt.textContent = s.label;
+    sel.appendChild(opt);
+  }
+}
+
+// Fill 主题颜色 with only the themes belonging to the chosen 主题样式 (纯色/渐变色).
+function renderThemeOptions(styleId) {
+  const list = themeStyles || [];
+  const style = list.find((s) => s.id === styleId) || list[0];
+  if (!style) return;
   const sel = $('theme');
   sel.innerHTML = '';
-  for (const [id, t] of Object.entries(themes || {})) {
+  for (const id of style.themes) {
+    const t = themes && themes[id];
+    if (!t) continue;
     const opt = document.createElement('option');
     opt.value = id;
     opt.textContent = t.label;
@@ -127,8 +146,18 @@ function render() {
   const interval = $('idleInterval');
   interval.value = settings.idleIntervalSeconds ?? 20;
   $('sidebarPos').value = settings.sidebarPosition || 'right';
-  // theme
-  $('theme').value = settings.theme || 'white';
+  // theme: 主题样式 (纯色/渐变色) is derived from the persisted theme id; the
+  // 主题颜色 dropdown only lists the themes of the current style.
+  const styleList = themeStyles || [];
+  const style = styleList.find((s) => s.themes.includes(settings.theme)) || styleList[0];
+  if (style) {
+    $('themeStyle').value = style.id;
+    if (renderedThemeStyle !== style.id) {
+      renderThemeOptions(style.id);
+      renderedThemeStyle = style.id;
+    }
+    $('theme').value = settings.theme;
+  }
   applyTheme(settings.theme);
   // chips
   const selected = settings.idleActions || [];
@@ -149,6 +178,42 @@ async function update(patch) {
   render();
 }
 
+// ------------------------------------------------------------ category nav
+// Left nav categories: window / action / system / about. The main process may
+// request a tab when opening the window (e.g. 'general' from the tray or pet);
+// unknown/legacy names fall back to the 窗口行为 page.
+const CATEGORY_ALIASES = { general: 'window', window: 'window', action: 'action', system: 'system', about: 'about' };
+
+function setCategory(id) {
+  const cat = CATEGORY_ALIASES[id] || 'window';
+  document.querySelectorAll('#nav .nav-item').forEach((btn) => {
+    const on = btn.dataset.cat === cat;
+    btn.classList.toggle('active', on);
+    btn.setAttribute('aria-selected', on ? 'true' : 'false');
+  });
+  document.querySelectorAll('#content .pane').forEach((pane) => {
+    pane.hidden = pane.dataset.cat !== cat;
+  });
+  const content = $('content');
+  if (content) content.scrollTop = 0;
+}
+
+function bindNav() {
+  document.querySelectorAll('#nav .nav-item').forEach((btn) => {
+    btn.addEventListener('click', () => setCategory(btn.dataset.cat));
+  });
+  // External links (author / GitHub repo) must open in the system browser, not
+  // navigate this Electron window. The main process validates the URL against an
+  // allowlist before calling shell.openExternal.
+  document.querySelectorAll('.ext-link').forEach((link) => {
+    link.addEventListener('click', (e) => {
+      e.preventDefault();
+      const url = link.dataset.external;
+      if (url) window.settingsApi.openExternal?.(url);
+    });
+  });
+}
+
 function bind() {
   for (const [id, key] of toggles) {
     $(id).addEventListener('change', (e) => update({ [key]: e.target.checked }));
@@ -162,6 +227,11 @@ function bind() {
     const clamped = Math.min(60, Math.max(5, v));
     update({ idleIntervalSeconds: clamped });
   });
+  $('themeStyle').addEventListener('change', (e) => {
+    const style = (themeStyles || []).find((s) => s.id === e.target.value);
+    // Switching style picks that style's default color: 纯色 -> 白色, 渐变色 -> 蓝白渐变.
+    if (style) update({ theme: style.defaultTheme });
+  });
   $('theme').addEventListener('change', (e) => update({ theme: e.target.value }));
   $('sidebarPos').addEventListener('change', (e) => update({ sidebarPosition: e.target.value }));
   document.querySelectorAll('#zorder .zcard').forEach((c) => {
@@ -170,10 +240,29 @@ function bind() {
   $('btn-reset-pos').addEventListener('click', () => {
     window.settingsApi.resetPosition();
   });
-  $('btn-reset').addEventListener('click', async () => { settings = await window.settingsApi.reset(); render(); });
+  $('btn-reset').addEventListener('click', async () => {
+    // Ask for confirmation before resetting everything (default button is 取消).
+    const ok = await window.settingsApi.confirm({
+      title: '恢复默认设置',
+      message: '是否恢复默认设置？',
+      detail: '该操作将会使以下偏好设置恢复为默认值：\n窗口行为，动作反应，系统设置\n注意，此操作无法撤销！'
+    });
+    if (!ok) return;
+    settings = await window.settingsApi.reset();
+    render();
+  });
   $('btn-close').addEventListener('click', () => window.settingsApi.close());
   $('btn-min').addEventListener('click', () => window.settingsApi.minimize());
-  $('btn-quit').addEventListener('click', () => window.settingsApi.quit());
+  $('btn-quit').addEventListener('click', async () => {
+    const ok = await window.settingsApi.confirm({
+      type: 'question',
+      title: '退出桌宠',
+      message: '是否退出桌宠？',
+      detail: '退出后桌宠将不再显示。'
+    });
+    if (!ok) return;
+    window.settingsApi.quit();
+  });
   // title bar drag
   const tb = $('titlebar');
   tb.addEventListener('mousedown', () => window.settingsApi.dragMove?.());
@@ -214,19 +303,83 @@ function bindConfig() {
   });
 }
 
+// ------------------------------------------------------------ update check
+// Manual only: the network request happens when the user clicks 检查更新.
+function showUpdateStatus(kind, text, link) {
+  const el = $('update-status');
+  el.hidden = !text;
+  el.className = 'config-status ' + kind;
+  const span = $('update-status-text');
+  span.textContent = text;
+  if (link && link.url) {
+    const a = document.createElement('a');
+    a.href = '#';
+    a.className = 'update-link';
+    a.textContent = '在 GitHub 查看发布页 ↗';
+    a.addEventListener('click', (e) => {
+      e.preventDefault();
+      window.settingsApi.openExternal?.(link.url);
+    });
+    span.appendChild(document.createTextNode('\n'));
+    span.appendChild(a);
+  }
+}
+
+function bindUpdate() {
+  $('update-status-close').addEventListener('click', () => {
+    $('update-status').hidden = true;
+  });
+  const btn = $('btn-check-update');
+  btn.addEventListener('click', async () => {
+    if (btn.disabled) return;
+    btn.disabled = true;
+    const oldText = btn.textContent;
+    btn.textContent = '检查中…';
+    try {
+      const r = await window.settingsApi.checkUpdate();
+      if (!r || !r.ok) {
+        showUpdateStatus('err', (r && r.message) || '检查更新失败');
+        return;
+      }
+      const cur = 'v' + String(r.currentVersion || '').replace(/^v/i, '');
+      if (r.hasUpdate) {
+        const latest = String(r.latestVersion || '').replace(/^v/i, '');
+        const notes = (r.notes || '').trim();
+        const text = `发现新版本 v${latest}（当前 ${cur}）\n\n${notes || '（该版本没有填写更新说明）'}`;
+        showUpdateStatus('ok', text, r.url ? { url: r.url } : null);
+      } else {
+        showUpdateStatus('ok', `已是最新版本（${cur}）`);
+      }
+    } catch (err) {
+      showUpdateStatus('err', '检查更新失败：' + (err && err.message ? err.message : err));
+    } finally {
+      btn.disabled = false;
+      btn.textContent = oldText;
+    }
+  });
+}
+
 // The settings window has no `window.pet`; quit goes through a dedicated path.
 window.settingsApi.init((payload) => {
   document.querySelector('#titlebar .title').textContent = 'Deepseek Whale Pet v' + (payload.version || '') + ' · 设置';
+  if (payload.version) $('about-version').textContent = 'v' + payload.version;
   settings = payload.settings;
   themes = payload.themes || null;
+  themeStyles = payload.themeStyles || null;
+  renderedThemeStyle = null;
   traySupported = payload.traySupported !== false;
   buildActionChips();
   buildClickChips();
-  buildThemeSelect();
+  buildThemeStyleSelect();
   render();
   bind();
+  bindNav();
   bindConfig();
+  bindUpdate();
+  setCategory(payload.tab || 'window');
 });
+
+window.settingsApi.onSetTab((tab) => setCategory(tab));
 
 window.settingsApi.onChanged((s) => {
   settings = s;

@@ -10,7 +10,7 @@ export class Sidebar {
     this.visible = false;
     this._transitionUntil = 0;
     this._hideTimer = null;
-    this.settings = { sidebarOnHover: true, locked: !!isLocked, zOrder: zOrder ?? 0, passthrough: false };
+    this.settings = { sidebarOnHover: true, locked: !!isLocked, zOrder: zOrder ?? 0, passthrough: false, lowPower: false };
 
     this.el.querySelectorAll('button').forEach((btn) => {
       btn.addEventListener('click', (e) => {
@@ -30,6 +30,7 @@ export class Sidebar {
     if (s.locked !== undefined) this.settings.locked = s.locked;
     if (s.zOrder !== undefined) this.settings.zOrder = s.zOrder;
     if (s.passthrough !== undefined) this.settings.passthrough = s.passthrough;
+    if (s.lowPower !== undefined) this.settings.lowPower = !!s.lowPower;
     if (s.sidebarPosition !== undefined) this.el.dataset.pos = s.sidebarPosition;
     this.render();
   }
@@ -37,13 +38,19 @@ export class Sidebar {
   render() {
     const lockBtn = this.el.querySelector('[data-action="lock"]');
     lockBtn.classList.toggle('active', this.settings.locked);
-    lockBtn.title = this.settings.locked ? '已锁定（不可拖动）' : '未锁定（可拖动）';
+    // Tooltip names the action of clicking (same convention as 隐身/置顶/电池).
+    lockBtn.title = this.settings.locked ? '解除锁定' : '锁定窗口';
     const topmostBtn = this.el.querySelector('[data-action="topmost"]');
     topmostBtn.classList.toggle('active', this.settings.zOrder === 2);
-    topmostBtn.title = this.settings.zOrder === 2 ? '取消置顶' : '置顶（始终在最前）';
+    topmostBtn.title = this.settings.zOrder === 2 ? '取消置顶' : '置顶窗口';
     const ghostBtn = this.el.querySelector('[data-action="passthrough"]');
     ghostBtn.classList.toggle('active', !!this.settings.passthrough);
     ghostBtn.title = this.settings.passthrough ? '取消隐身' : '隐身';
+    const batteryBtn = this.el.querySelector('[data-action="lowpower"]');
+    batteryBtn.classList.toggle('active', !!this.settings.lowPower);
+    // Like the 隐身/置顶 buttons, the tooltip names what clicking will switch to:
+    // in low-power mode it offers 正常模式, otherwise it offers 低占用模式.
+    batteryBtn.title = this.settings.lowPower ? '正常模式' : '低占用模式';
   }
 
   show() {

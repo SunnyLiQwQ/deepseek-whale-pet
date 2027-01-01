@@ -1,13 +1,15 @@
 // Main process: Deepseek Whale Pet desktop pet.
-const { app, BrowserWindow, Tray, Menu, ipcMain, screen, nativeImage, dialog } = require('electron');
+const { app, BrowserWindow, Tray, Menu, ipcMain, screen, nativeImage, dialog, shell, net } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const layout = require('./layout.cjs');
 const win32 = require('./win32.cjs');
 const { getStore } = require('./store-access.cjs');
 const { registerScheme, serveApp } = require('./protocol.cjs');
-const { THEMES } = require('../shared/settings.cjs');
+const { THEMES, THEME_STYLES } = require('../shared/settings.cjs');
 const { validateConfigSettings } = require('./settings-store.cjs');
+const { checkForUpdate } = require('./update-check.cjs');
+const { confirmQuit: askQuit } = require('./quit-confirm.cjs');
 
 const APP_ID = 'com.deepseek.whale-pet';
 const IS_DEV = process.argv.includes('--dev');
@@ -74,6 +76,17 @@ const store = {
 };
 
 // ----------------------------------------------------------------- windows
+// Window icon (taskbar / Alt-Tab). Prefer the multi-size .ico on Windows; fall
+// back to the generated PNG. Returns undefined before `prepare:model` has run,
+// in which case Electron keeps its default icon.
+function windowIcon() {
+  const ico = path.join(APP_ROOT, 'assets', 'icon.ico');
+  if (fs.existsSync(ico)) return ico;
+  const png = path.join(APP_ROOT, 'assets', 'icon.png');
+  if (fs.existsSync(png)) return png;
+  return undefined;
+}
+
 function createPetWindow() {
   const s = store.load();
   const b = layout.computeBounds(screen.getPrimaryDisplay().workArea, s.position, s.scale);
@@ -82,7 +95,7 @@ function createPetWindow() {
     frame: false, transparent: true, backgroundColor: '#00000000',
     resizable: false, movable: true, maximizable: false, minimizable: false,
     fullscreenable: false, skipTaskbar: true, hasShadow: false, focusable: true,
-    show: false, roundedCorners: false, thickFrame: false, title: 'Deepseek Whale Pet',
+    show: false, roundedCorners: false, thickFrame: false, title: 'Deepseek Whale Pet', icon: windowIcon(),
     webPreferences: {
       preload: path.join(__dirname, '..', 'preload', 'pet-preload.cjs'),
       contextIsolation: true, nodeIntegration: false, sandbox: false,
@@ -170,7 +183,7 @@ function updateSettings(patch) {
   if (next.showTray !== prev.showTray || next.passthrough !== prev.passthrough) applyTray();
   if (next.passthrough !== prev.passthrough) applyPassthrough(next.passthrough);
   // Rebuild the tray menu so checkboxes/radio items reflect the current settings.
-  if (next.locked !== prev.locked || next.visible !== prev.visible || next.zOrder !== prev.zOrder || next.passthrough !== prev.passthrough) {
+  if (next.locked !== prev.locked || next.visible !== prev.visible || next.zOrder !== prev.zOrder || next.passthrough !== prev.passthrough || next.lowPower !== prev.lowPower) {
     if (tray && !tray.isDestroyed()) tray.setContextMenu(buildTrayMenu());
   }
   broadcast('settings:changed', next);
@@ -197,8 +210,8 @@ function openSettings(tab) {
     return;
   }
   settingsWin = new BrowserWindow({
-    width: 560, height: 740, minWidth: 460, minHeight: 560,
-    frame: false, backgroundColor: '#f5f6f9', show: false, title: 'Deepseek Whale Pet v' + app.getVersion() + ' · 设置',
+    width: 700, height: 740, minWidth: 560, minHeight: 560,
+    frame: false, backgroundColor: '#f5f6f9', show: false, icon: windowIcon(), title: 'Deepseek Whale Pet v' + app.getVersion() + ' · 设置',
     webPreferences: {
       preload: path.join(__dirname, '..', 'preload', 'settings-preload.cjs'),
       contextIsolation: true, nodeIntegration: false, sandbox: false
@@ -208,7 +221,7 @@ function openSettings(tab) {
   settingsWin.loadURL('pet://app/dist/settings/index.html');
   settingsWin.once('ready-to-show', () => {
     settingsWin.show(); settingsWin.focus();
-    settingsWin.webContents.send('settings:init', { settings: store.load(), themes: THEMES, tab: tab || 'general', version: app.getVersion(), traySupported });
+    settingsWin.webContents.send('settings:init', { settings: store.load(), themes: THEMES, themeStyles: THEME_STYLES, tab: tab || 'general', version: app.getVersion(), traySupported });
   });
   // Reuse the window: hide instead of destroy, so reopening is instant and reliable.
   settingsWin.on('close', (e) => {
@@ -285,6 +298,38 @@ function stopDrag(persist = true) {
 }
 
 // ----------------------------------------------------------------- tray
+// Ask before quitting (used by the tray menu 退出 and the pet sidebar ✕ button).
+// The settings window has its own confirm step in the renderer before it calls
+// settings:quit, so that path does not go through here again.
+async function confirmQuit(parent) {
+  return askQuit(dialog, parent);
+}
+
+// A 1x1 invisible owner window at the centre of the primary screen. Windows
+// centres an owned dialog on its owner, so parenting the quit dialog to this
+// helper places it in the middle of the screen (instead of over the pet window)
+// while keeping the parented look (no stray title-bar icon).
+async function confirmQuitCentered() {
+  const wa = screen.getPrimaryDisplay().workArea;
+  const owner = new BrowserWindow({
+    width: 1, height: 1,
+    x: Math.round(wa.x + wa.width / 2), y: Math.round(wa.y + wa.height / 2),
+    frame: false, transparent: true, show: false, skipTaskbar: true, focusable: false,
+    resizable: false, movable: false, minimizable: false, maximizable: false, hasShadow: false, title: ''
+  });
+  try {
+    await new Promise((r) => setTimeout(r, 120));
+    return await confirmQuit(owner);
+  } finally {
+    if (owner && !owner.isDestroyed()) owner.destroy();
+  }
+}
+
+function quitNow() {
+  quitting = true;
+  app.quit();
+}
+
 function buildTrayMenu() {
   const s = store.load();
   return Menu.buildFromTemplate([
@@ -293,6 +338,9 @@ function buildTrayMenu() {
     { label: s.visible ? '隐藏窗口' : '显示窗口', click: () => updateSettings({ visible: !store.load().visible }) },
     { label: '锁定窗口', type: 'checkbox', checked: s.locked, click: (item) => updateSettings({ locked: item.checked }) },
     { label: '隐身模式', type: 'checkbox', checked: s.passthrough, click: (item) => updateSettings({ passthrough: item.checked }) },
+    // 低占用模式: same setting as 设置 → 系统设置 → 低占用模式; toggling broadcasts
+    // settings:changed so the pet reloads its low/full texture set immediately.
+    { label: '低占用模式', type: 'checkbox', checked: !!s.lowPower, click: (item) => updateSettings({ lowPower: item.checked }) },
     {
       label: '窗口层级',
       submenu: [
@@ -302,7 +350,8 @@ function buildTrayMenu() {
       ]
     },
     { type: 'separator' },
-    { label: '退出', click: () => { quitting = true; app.quit(); } }
+    // Centred on screen via a helper owner window (same look as the settings dialog).
+    { label: '退出', click: async () => { if (await confirmQuitCentered()) quitNow(); } }
   ]);
 }
 
@@ -362,7 +411,7 @@ function registerIpc() {
   ipcMain.handle('pet:update-settings', (_e, patch) => updateSettings(patch));
   ipcMain.handle('pet:reset-position', () => updateSettings({ position: { x: 1, y: 1 } }));
   ipcMain.handle('pet:set-locked', (_e, locked) => updateSettings({ locked: !!locked }));
-  ipcMain.handle('pet:quit', () => { quitting = true; app.quit(); });
+  ipcMain.handle('pet:quit', async () => { if (await confirmQuitCentered()) quitNow(); return true; });
   ipcMain.on('pet:drag-start', () => { bringToFront(); startDrag(); });
   ipcMain.on('pet:drag-by', (_e, dx, dy) => dragBy(Number(dx) || 0, Number(dy) || 0));
   ipcMain.on('pet:drag-end', () => stopDrag(true));
@@ -389,6 +438,7 @@ function registerIpc() {
     const next = store.reset();
     applyZOrder(next.zOrder); applyGeometry(next); applyAutostart(next.autostart); applyTray();
     applyOpacity(next.opacity); applyVisible(next.visible); applyPassthrough(next.passthrough);
+    if (tray && !tray.isDestroyed()) tray.setContextMenu(buildTrayMenu());
     broadcast('settings:changed', next);
     return next;
   });
@@ -398,7 +448,7 @@ function registerIpc() {
   ipcMain.handle('settings:confirm', async (_e, opts) => {
     const win = settingsWin && !settingsWin.isDestroyed() ? settingsWin : (petWin && !petWin.isDestroyed() ? petWin : undefined);
     const cfg = {
-      type: 'question',
+      type: opts?.type || 'question',
       buttons: ['确定', '取消'],
       defaultId: 1,
       cancelId: 1,
@@ -417,6 +467,34 @@ function registerIpc() {
     updateSettings({ position: { x: 1, y: 1 } });
     return true;
   });
+  // Open the author / GitHub repo links from the 关于 page in the system browser.
+  // Only an explicit allowlist of https URLs (plus this repo's release pages) is
+  // accepted — never arbitrary input.
+  const EXTERNAL_LINKS = new Set([
+    'https://github.com/SunnyLiQwQ',
+    'https://github.com/SunnyLiQwQ/deepseek-whale-pet'
+  ]);
+  function isAllowedExternal(url) {
+    if (typeof url !== 'string') return false;
+    if (EXTERNAL_LINKS.has(url)) return true;
+    try {
+      const u = new URL(url);
+      return u.protocol === 'https:' && u.hostname === 'github.com'
+        && u.pathname.startsWith('/SunnyLiQwQ/deepseek-whale-pet/releases');
+    } catch { return false; }
+  }
+  ipcMain.handle('settings:open-external', async (_e, url) => {
+    if (!isAllowedExternal(url)) return { ok: false };
+    try {
+      await shell.openExternal(url);
+      return { ok: true };
+    } catch (err) {
+      console.warn('[open-external]', err.message);
+      return { ok: false };
+    }
+  });
+  // Manual update check: only runs when the user clicks "检查更新" in settings.
+  ipcMain.handle('settings:check-update', () => checkForUpdate((url, opts) => net.fetch(url, opts), { currentVersion: app.getVersion() }));
   ipcMain.handle('settings:export-config', async () => {
     const win = settingsWin && !settingsWin.isDestroyed() ? settingsWin : undefined;
     const r = await dialog.showSaveDialog(win, {

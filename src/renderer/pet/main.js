@@ -182,6 +182,9 @@ function handleAction(action) {
     case 'passthrough':
       window.pet.updateSettings({ passthrough: !settings.passthrough });
       break;
+    case 'lowpower':
+      window.pet.updateSettings({ lowPower: !settings.lowPower });
+      break;
     case 'corner':
       window.pet.resetPosition();
       break;

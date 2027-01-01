@@ -5,6 +5,7 @@ import esbuild from 'esbuild';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { patchElectronIcon } from './patch-electron-icon.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dev = process.argv.includes('--dev');
@@ -52,3 +53,7 @@ if (fs.existsSync(coreSrc)) {
 }
 
 console.log('build complete -> dist/');
+
+// Also patch electron.exe's embedded icon so Task Manager / Alt-Tab show the pet
+// icon instead of Electron's (idempotent; skipped when already patched).
+await patchElectronIcon();

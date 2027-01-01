@@ -29,14 +29,33 @@
     #titlebar button:hover { background: rgba(0,0,0,0.06); color: var(--text); }
     #titlebar button.close:hover { background: var(--danger); color: #fff; }
 
-    /* body */
-    #body { flex: 1; overflow-y: auto; padding: 16px 18px 24px; }
+    /* main layout: left category nav + right detail pane */
+    #main { flex: 1; display: flex; min-height: 0; }
+    #nav { width: 144px; flex-shrink: 0; background: var(--panel); border-right: 1px solid var(--border);
+      padding: 12px 8px; display: flex; flex-direction: column; gap: 2px; overflow-y: auto; }
+    .nav-item { position: relative; display: flex; align-items: center; width: 100%; text-align: left;
+      border: none; background: transparent; color: var(--text); font-family: inherit;
+      font-size: 13px; padding: 9px 12px; border-radius: 8px; cursor: pointer;
+      transition: background 0.12s, color 0.12s; }
+    .nav-item:hover { background: var(--panel2); }
+    .nav-item.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+    .nav-item.active::before { content: ""; position: absolute; left: 0; top: 8px; bottom: 8px;
+      width: 3px; border-radius: 2px; background: var(--accent); }
+
+    #content { flex: 1; overflow-y: auto; padding: 16px 18px 24px; min-width: 0; }
+    .pane[hidden] { display: none; }
+    .pane-title { font-size: 16px; font-weight: 700; color: var(--text); margin: 2px 0 14px; }
     section { margin-bottom: 22px; }
     h2 { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: none; letter-spacing: 0.4px; margin-bottom: 10px; }
     .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 14px; }
+    .card + .card { margin-top: 12px; }
 
-    /* z-order cards */
-    .zgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    /* z-order cards (inside 窗口行为) */
+    .zblock { padding: 4px 0 12px; }
+    .zblock .lab { font-size: 13px; }
+    .zblock .sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+    .zblock + .row { border-top: 1px solid var(--border); }
+    .zgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
     .zcard { border: 1px solid var(--border); background: var(--panel2); border-radius: 10px;
       padding: 10px; cursor: pointer; transition: border-color 0.12s, background 0.12s; }
     .zcard:hover { border-color: var(--accent); }
@@ -48,6 +67,7 @@
     .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; }
     .row > div:first-child { flex: 1 1 auto; min-width: 0; }
     .row + .row { border-top: 1px solid var(--border); }
+    .config-status + .row { border-top: 1px solid var(--border); }
     .row .lab { font-size: 13px; }
     .row .sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
     .row input[type="range"] { width: 160px; accent-color: var(--accent); }
@@ -93,6 +113,8 @@
     .config-status { position: relative; margin-top: 10px; padding: 8px 28px 8px 12px; border-radius: 8px; font-size: 12px;
       line-height: 1.7; }
     #config-status-text { white-space: pre-wrap; word-break: break-all; }
+    #update-status-text { white-space: pre-wrap; word-break: break-word; display: block; max-height: 280px; overflow-y: auto; }
+    .update-link { color: var(--accent2); text-decoration: underline; cursor: pointer; }
     .config-status.ok { background: rgba(63,157,98,0.12); color: #2a7a4a; border: 1px solid rgba(63,157,98,0.3); }
     .config-status.err { background: rgba(229,72,77,0.10); color: #c0392b; border: 1px solid rgba(229,72,77,0.3); }
     .config-status .config-close { position: absolute; top: 6px; right: 6px; width: 20px; height: 20px;
@@ -100,9 +122,18 @@
       border-radius: 6px; padding: 0; line-height: 1; }
     .config-status .config-close:hover { background: rgba(0,0,0,0.10); }
 
-    /* attribution */
+    /* about */
+    .about-hero { display: flex; flex-direction: column; gap: 6px; }
+    .about-name { display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 700; }
+    .version-badge { font-size: 11px; font-weight: 600; color: var(--accent); background: var(--accent-soft);
+      border-radius: 999px; padding: 2px 8px; }
+    .about-desc { font-size: 12px; color: var(--muted); line-height: 1.6; }
+    .link { color: var(--accent); text-decoration: none; font-size: 13px; cursor: pointer; white-space: nowrap; }
+    .link:hover { text-decoration: underline; }
     .credit { font-size: 11px; color: var(--muted); line-height: 1.7; }
     .credit a { color: var(--accent2); text-decoration: none; }
+    .credit-title { font-size: 12px; font-weight: 600; color: var(--text); margin-bottom: 6px; }
+    .credit p + p { margin-top: 6px; }
   </style>
 </head>
 <body>
@@ -112,159 +143,199 @@
       <button id="btn-min" title="最小化">—</button>
       <button id="btn-close" class="close" title="关闭">✕</button>
     </div>
-    <div id="body">
-      <section>
-        <h2>窗口层级</h2>
-        <div class="zgrid" id="zorder">
-          <div class="zcard" data-z="2"><div class="lab">最顶部</div><div class="desc">始终浮在其他窗口上方</div></div>
-          <div class="zcard" data-z="1"><div class="lab">普通层级</div><div class="desc">和普通窗口一样叠放</div></div>
-          <div class="zcard" data-z="0"><div class="lab">最底部</div><div class="desc">待在桌面底层，不挡工作</div></div>
-        </div>
-      </section>
+    <div id="main">
+      <nav id="nav" role="tablist" aria-label="设置分类">
+        <button class="nav-item active" data-cat="window" role="tab" aria-selected="true">窗口行为</button>
+        <button class="nav-item" data-cat="action" role="tab" aria-selected="false">动作反应</button>
+        <button class="nav-item" data-cat="system" role="tab" aria-selected="false">系统设置</button>
+        <button class="nav-item" data-cat="about" role="tab" aria-selected="false">关于</button>
+      </nav>
 
-      <section>
-        <h2>窗口行为</h2>
-        <div class="card">
-          <div class="row">
-            <div><div class="lab">显示桌宠</div><div class="sub">在桌面显示/隐藏桌宠</div></div>
-            <label class="toggle"><input type="checkbox" id="visible" /><span class="sl"></span></label>
-          </div>
-          <div class="row">
-            <div><div class="lab">显示透明度</div><div class="sub">数值越小，桌宠显示越透明</div></div>
-            <input type="range" id="opacity" min="0.1" max="1" step="0.05" />
-            <span class="val" id="opacity-val">100%</span>
-          </div>
-          <div class="row">
-            <div><div class="lab">锁定窗口（不可拖动）</div><div class="sub">锁定时桌宠固定在当前位置</div></div>
-            <label class="toggle"><input type="checkbox" id="locked" /><span class="sl"></span></label>
-          </div>
-          <div class="row">
-            <div><div class="lab">窗口大小</div><div class="sub">调整桌宠窗口大小尺寸</div></div>
-            <input type="range" id="scale" min="0.45" max="1.8" step="0.01" />
-            <span class="val" id="scale-val">90%</span>
-          </div>
-          <div class="row">
-            <div><div class="lab">显示范围</div><div class="sub">数值越大，显示桌宠越大</div></div>
-            <input type="range" id="viewZoom" min="0" max="1" step="0.01" />
-            <span class="val" id="viewZoom-val">100%</span>
-          </div>
-          <div class="row">
-            <div><div class="lab">悬停显示侧栏</div><div class="sub">鼠标移到桌宠上时显示快捷按钮</div></div>
-            <label class="toggle"><input type="checkbox" id="sidebar" /><span class="sl"></span></label>
-          </div>
-          <div class="row">
-            <div><div class="lab">侧栏位置</div><div class="sub">悬停侧栏出现在桌宠的哪一侧</div></div>
-            <select id="sidebarPos">
-              <option value="right">右</option>
-              <option value="left">左</option>
-              <option value="top">上</option>
-              <option value="bottom">下</option>
-            </select>
-          </div>
-          <div class="row">
-            <div><div class="lab">右键打开设置</div><div class="sub">右键桌宠时打开设置窗口</div></div>
-            <label class="toggle"><input type="checkbox" id="rightclick" /><span class="sl"></span></label>
-          </div>
-          <div class="row">
-            <div><div class="lab">移动到右下角</div><div class="sub">将桌宠移到屏幕右下角</div></div>
-            <button class="btn" id="btn-reset-pos">移到右下角</button>
-          </div>
-        </div>
-      </section>
-
-      <section>
-        <h2>待机与反应</h2>
-        <div class="card">
-          <div class="row">
-            <div><div class="lab">光标跟随</div><div class="sub">眼睛和身体跟随光标</div></div>
-            <label class="toggle"><input type="checkbox" id="look" /><span class="sl"></span></label>
-          </div>
-          <div class="row">
-            <div><div class="lab">待机小动作</div><div class="sub">隔一段时间自动做一个小动作</div></div>
-            <label class="toggle"><input type="checkbox" id="idle" /><span class="sl"></span></label>
-          </div>
-          <div class="row" style="flex-wrap: wrap;">
-            <div><div class="lab">动作列表</div><div class="sub">勾选允许出现的动作（可多选）</div></div>
-            <div class="chips" id="idle-actions"></div>
-          </div>
-          <div class="row">
-            <div><div class="lab">动作间隔</div><div class="sub">每隔多少秒做一次动作</div></div>
-            <div style="display:flex;align-items:center;gap:6px;">
-              <input type="number" id="idleInterval" min="5" max="60" step="1" />
-              <span class="suffix">秒</span>
+      <div id="content">
+        <!-- ============================ 窗口行为 ============================ -->
+        <section class="pane" data-cat="window">
+          <h2 class="pane-title">窗口行为</h2>
+          <div class="card">
+            <div class="zblock">
+              <div class="lab">窗口层级</div>
+              <div class="sub">决定桌宠浮在其他窗口之上还是待在桌面底层</div>
+              <div class="zgrid" id="zorder">
+                <div class="zcard" data-z="2"><div class="lab">最顶部</div><div class="desc">始终浮在其他窗口上方</div></div>
+                <div class="zcard" data-z="1"><div class="lab">普通层级</div><div class="desc">和普通窗口一样叠放</div></div>
+                <div class="zcard" data-z="0"><div class="lab">最底部</div><div class="desc">待在桌面底层，不挡工作</div></div>
+              </div>
+            </div>
+            <div class="row">
+              <div><div class="lab">显示桌宠</div><div class="sub">在桌面显示/隐藏桌宠</div></div>
+              <label class="toggle"><input type="checkbox" id="visible" /><span class="sl"></span></label>
+            </div>
+            <div class="row">
+              <div><div class="lab">显示透明度</div><div class="sub">数值越小，桌宠显示越透明</div></div>
+              <input type="range" id="opacity" min="0.1" max="1" step="0.05" />
+              <span class="val" id="opacity-val">100%</span>
+            </div>
+            <div class="row">
+              <div><div class="lab">锁定窗口（不可拖动）</div><div class="sub">锁定时桌宠固定在当前位置</div></div>
+              <label class="toggle"><input type="checkbox" id="locked" /><span class="sl"></span></label>
+            </div>
+            <div class="row">
+              <div><div class="lab">窗口大小</div><div class="sub">调整桌宠窗口大小尺寸</div></div>
+              <input type="range" id="scale" min="0.45" max="1.8" step="0.01" />
+              <span class="val" id="scale-val">90%</span>
+            </div>
+            <div class="row">
+              <div><div class="lab">显示范围</div><div class="sub">数值越大，显示桌宠越大</div></div>
+              <input type="range" id="viewZoom" min="0" max="1" step="0.01" />
+              <span class="val" id="viewZoom-val">100%</span>
+            </div>
+            <div class="row">
+              <div><div class="lab">悬停显示侧栏</div><div class="sub">鼠标移到桌宠上时显示快捷按钮</div></div>
+              <label class="toggle"><input type="checkbox" id="sidebar" /><span class="sl"></span></label>
+            </div>
+            <div class="row">
+              <div><div class="lab">侧栏位置</div><div class="sub">悬停侧栏出现在桌宠的哪一侧</div></div>
+              <select id="sidebarPos">
+                <option value="right">右</option>
+                <option value="left">左</option>
+                <option value="top">上</option>
+                <option value="bottom">下</option>
+              </select>
+            </div>
+            <div class="row">
+              <div><div class="lab">右键打开设置</div><div class="sub">右键桌宠时打开设置窗口</div></div>
+              <label class="toggle"><input type="checkbox" id="rightclick" /><span class="sl"></span></label>
+            </div>
+            <div class="row">
+              <div><div class="lab">移动到右下角</div><div class="sub">将桌宠移到屏幕右下角</div></div>
+              <button class="btn" id="btn-reset-pos">移到右下角</button>
             </div>
           </div>
-          <div class="row">
-            <div><div class="lab">点击气泡</div><div class="sub">点击时显示台词气泡</div></div>
-            <label class="toggle"><input type="checkbox" id="bubbles" /><span class="sl"></span></label>
-          </div>
-          <div class="row" style="flex-wrap: wrap;">
-            <div><div class="lab">点击表情</div><div class="sub">勾选允许出现的点击表情（可多选）</div></div>
-            <div class="chips" id="click-expressions"></div>
-          </div>
-          <div class="row">
-            <div><div class="lab">反应强度</div><div class="sub">点击反应的幅度</div></div>
-            <input type="range" id="react" min="0" max="1" step="0.05" />
-            <span class="val" id="react-val">70%</span>
-          </div>
-        </div>
-      </section>
+        </section>
 
-      <section>
-        <h2>系统</h2>
-        <div class="card">
-          <div class="row">
-            <div><div class="lab">主题颜色</div><div class="sub">切换设置窗口与侧栏的配色</div></div>
-            <select id="theme"></select>
-          </div>
-          <div class="row">
-            <div><div class="lab">显示托盘图标</div><div class="sub">在系统托盘显示桌宠图标</div></div>
-            <label class="toggle"><input type="checkbox" id="tray" /><span class="sl"></span></label>
-          </div>
-          <div class="row">
-            <div><div class="lab">开机自启</div><div class="sub">登录 Windows 后自动启动桌宠</div></div>
-            <label class="toggle"><input type="checkbox" id="autostart" /><span class="sl"></span></label>
-          </div>
-          <div class="row">
-            <div><div class="lab">低占用模式</div><div class="sub">缩小贴图 + 静止时降低刷新率，减少内存与 CPU 占用（切换时短暂重新加载模型）</div></div>
-            <label class="toggle"><input type="checkbox" id="lowpower" /><span class="sl"></span></label>
-          </div>
-          <div class="row">
-            <div><div class="lab">隐身模式</div><div class="sub" id="passthrough-sub">桌宠只显示、不响应任何鼠标操作，只跟随光标</div></div>
-            <label class="toggle"><input type="checkbox" id="passthrough" /><span class="sl"></span></label>
-          </div>
-          <div class="actions" style="margin-top: 12px;">
-            <button class="btn" id="btn-reset">恢复默认</button>
-            <button class="btn danger" id="btn-quit">退出桌宠</button>
-          </div>
-        </div>
-      </section>
-
-      <section>
-        <h2>偏好配置</h2>
-        <div class="card">
-          <div class="row">
-            <div><div class="lab">导入/导出偏好设置文件</div><div class="sub">通过 json文件 保存或恢复偏好</div></div>
-            <div style="display:flex;gap:8px;">
-              <button class="btn" id="btn-import">导入</button>
-              <button class="btn" id="btn-export">导出</button>
+        <!-- ============================ 动作反应 ============================ -->
+        <section class="pane" data-cat="action" hidden>
+          <h2 class="pane-title">动作反应</h2>
+          <div class="card">
+            <div class="row">
+              <div><div class="lab">光标跟随</div><div class="sub">眼睛和身体跟随光标</div></div>
+              <label class="toggle"><input type="checkbox" id="look" /><span class="sl"></span></label>
+            </div>
+            <div class="row">
+              <div><div class="lab">待机小动作</div><div class="sub">隔一段时间自动做一个小动作</div></div>
+              <label class="toggle"><input type="checkbox" id="idle" /><span class="sl"></span></label>
+            </div>
+            <div class="row" style="flex-wrap: wrap;">
+              <div><div class="lab">动作列表</div><div class="sub">勾选允许出现的动作（可多选）</div></div>
+              <div class="chips" id="idle-actions"></div>
+            </div>
+            <div class="row">
+              <div><div class="lab">动作间隔</div><div class="sub">每隔多少秒做一次动作</div></div>
+              <div style="display:flex;align-items:center;gap:6px;">
+                <input type="number" id="idleInterval" min="5" max="60" step="1" />
+                <span class="suffix">秒</span>
+              </div>
+            </div>
+            <div class="row">
+              <div><div class="lab">点击气泡</div><div class="sub">点击时显示台词气泡</div></div>
+              <label class="toggle"><input type="checkbox" id="bubbles" /><span class="sl"></span></label>
+            </div>
+            <div class="row" style="flex-wrap: wrap;">
+              <div><div class="lab">点击表情</div><div class="sub">勾选允许出现的点击表情（可多选）</div></div>
+              <div class="chips" id="click-expressions"></div>
+            </div>
+            <div class="row">
+              <div><div class="lab">反应强度</div><div class="sub">点击反应的幅度</div></div>
+              <input type="range" id="react" min="0" max="1" step="0.05" />
+              <span class="val" id="react-val">70%</span>
             </div>
           </div>
-          <div id="config-status" class="config-status" hidden>
-            <span id="config-status-text"></span>
-            <button id="config-status-close" class="config-close" title="关闭">✕</button>
-          </div>
-        </div>
-      </section>
+        </section>
 
-      <section>
-        <h2>署名与许可</h2>
-        <div class="card credit">
-          模型 <b>DeepSeek-chan（大肥鱼）</b> · 原画及拆分：神宫凉子 · Live2D 建模：霓虹猫_NeonNeko<br />
-          模型为<b>免费配布</b>模型，允许个人使用与内容创作，<b>禁止</b>重新分发完整模型或 PSD、二次销售、冒充原作者。<br />
-          公开使用请按规范署名。完整说明见项目 <code>docs/licenses/</code>。
-        </div>
-      </section>
+        <!-- ============================ 系统设置 ============================ -->
+        <section class="pane" data-cat="system" hidden>
+          <h2 class="pane-title">系统设置</h2>
+          <div class="card">
+            <div class="row">
+              <div><div class="lab">主题样式</div><div class="sub">选择纯色或渐变色主题</div></div>
+              <select id="themeStyle"></select>
+            </div>
+            <div class="row">
+              <div><div class="lab">主题颜色</div><div class="sub">切换设置窗口与侧栏的配色</div></div>
+              <select id="theme"></select>
+            </div>
+            <div class="row">
+              <div><div class="lab">偏好配置</div><div class="sub">通过 json 文件保存或恢复偏好设置</div></div>
+              <div style="display:flex;gap:8px;">
+                <button class="btn" id="btn-import">导入</button>
+                <button class="btn" id="btn-export">导出</button>
+              </div>
+            </div>
+            <div id="config-status" class="config-status" hidden>
+              <span id="config-status-text"></span>
+              <button id="config-status-close" class="config-close" title="关闭">✕</button>
+            </div>
+            <div class="row">
+              <div><div class="lab">检查更新</div><div class="sub">仅点击时访问 GitHub 检查是否有新版本</div></div>
+              <button class="btn" id="btn-check-update">检查更新</button>
+            </div>
+            <div id="update-status" class="config-status" hidden>
+              <span id="update-status-text"></span>
+              <button id="update-status-close" class="config-close" title="关闭">✕</button>
+            </div>
+            <div class="row">
+              <div><div class="lab">显示托盘图标</div><div class="sub">在系统托盘显示桌宠图标</div></div>
+              <label class="toggle"><input type="checkbox" id="tray" /><span class="sl"></span></label>
+            </div>
+            <div class="row">
+              <div><div class="lab">开机自启</div><div class="sub">登录 Windows 后自动启动桌宠</div></div>
+              <label class="toggle"><input type="checkbox" id="autostart" /><span class="sl"></span></label>
+            </div>
+            <div class="row">
+              <div><div class="lab">低占用模式</div><div class="sub">缩小贴图 + 静止时降低刷新率，减少内存与 CPU 占用（切换时短暂重新加载模型）</div></div>
+              <label class="toggle"><input type="checkbox" id="lowpower" /><span class="sl"></span></label>
+            </div>
+            <div class="row">
+              <div><div class="lab">隐身模式</div><div class="sub" id="passthrough-sub">桌宠只显示、不响应任何鼠标操作，只跟随光标</div></div>
+              <label class="toggle"><input type="checkbox" id="passthrough" /><span class="sl"></span></label>
+            </div>
+            <div class="actions" style="margin-top: 12px;">
+              <button class="btn" id="btn-reset">恢复默认</button>
+              <button class="btn danger" id="btn-quit">退出桌宠</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- ============================ 关于 ============================ -->
+        <section class="pane" data-cat="about" hidden>
+          <h2 class="pane-title">关于</h2>
+          <div class="card about-hero">
+            <div class="about-name">Deepseek Whale Pet <span class="version-badge" id="about-version">v0.4.0</span></div>
+            <div class="about-desc">一个基于 Electron + PixiJS + Live2D Cubism 的 Windows 桌面宠物。</div>
+          </div>
+          <div class="card">
+            <div class="row">
+              <div><div class="lab">作者</div><div class="sub">GitHub 主页</div></div>
+              <a class="link ext-link" href="#" data-external="https://github.com/SunnyLiQwQ" title="在默认浏览器中打开作者主页">SunnyLiQwQ ↗</a>
+            </div>
+            <div class="row">
+              <div><div class="lab">GitHub 仓库</div><div class="sub">项目源码与更新</div></div>
+              <a class="link ext-link" href="#" data-external="https://github.com/SunnyLiQwQ/deepseek-whale-pet" title="在默认浏览器中打开仓库">SunnyLiQwQ/deepseek-whale-pet ↗</a>
+            </div>
+          </div>
+          <div class="card credit">
+            <div class="credit-title">模型声明与许可</div>
+            <p>
+              模型 <b>DeepSeek-chan（大肥鱼）</b> · 原画及拆分：神宫凉子 · Live2D 建模：霓虹猫_NeonNeko<br />
+              模型为<b>免费配布</b>模型，允许个人使用与内容创作，<b>禁止</b>重新分发完整模型或 PSD、二次销售、冒充原作者。<br />
+              公开使用请按规范署名。完整说明见项目 <code>docs/licenses/</code>。
+            </p>
+            <p>
+              第三方组件：Electron（MIT）、PixiJS（MIT）、Live2D Cubism Core（© Live2D Inc.）、
+              pixi-live2d-display-lipsyncpatch（MIT）、koffi（MIT）。
+            </p>
+          </div>
+        </section>
+      </div>
     </div>
   </div>
   <script src="settings.bundle.js"></script>

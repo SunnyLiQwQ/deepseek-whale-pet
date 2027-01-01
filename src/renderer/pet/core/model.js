@@ -543,9 +543,6 @@ export class PetModel {
     }
   }
 
-  /** True while rendering at full speed (motion/expression/gaze active). */
-  isActive() { return this._active; }
-
   /** External "something changed" signal (e.g. the click squash in the behavior layer). */
   wake() { this._wake(); }
 
