@@ -42,6 +42,7 @@
 - ZIP 下载的文件带来源标记，如弹「Windows 已保护你的电脑」，可先执行 `Get-ChildItem -Recurse -File . | Unblock-File`。
 - 「无法验证发布者」是未签名 Electron 的正常提示，点「运行 / 是」即可，`Unblock-File` 无法消除。
 - 低完整性目录（如 AI 工作区的 `default-workspace`）会导致启动崩溃（0x80000003）；`start.bat` 会自动检测并恢复中完整性，也可手动 `icacls . /setintegritylevel "(OI)(CI)M" /C /Q` 或换普通目录。
+- 为避免桌宠隐藏后无法找回：隐藏桌宠时托盘图标必须显示；隐藏托盘图标时桌宠必须显示且不能开启隐身模式；开启隐身模式时托盘图标必须显示。
 
 ## 常见问题
 

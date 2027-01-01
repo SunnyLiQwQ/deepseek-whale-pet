@@ -225,4 +225,43 @@ const Z_ORDER_OPTIONS = [
   { value: 0, label: '最底部', desc: '待在桌面底层，不挡工作' }
 ];
 
-module.exports = { DEFAULT_SETTINGS, IDLE_ACTIONS, CLICK_EXPRESSIONS, THEMES, THEME_IDS, THEME_STYLES, Z_ORDER_LABELS, Z_ORDER_OPTIONS, SIDEBAR_POSITIONS };
+// ------------------------------------------------------------------ visibility rules
+// The pet must never become unreachable:
+//   - hiding the pet requires the tray icon (the only way to bring it back);
+//   - hiding the tray icon requires the pet to stay visible and clickable;
+//   - stealth mode (click-through) requires the tray icon (the only way out of it).
+
+// Canonical form for a stored/loaded settings object. If the tray is hidden it wins
+// over the other fields (pet visible, stealth off); otherwise a hidden pet or active
+// stealth forces the tray on.
+function normalizeVisibility(s) {
+  if (!s.showTray) {
+    s.visible = true;
+    s.passthrough = false;
+  }
+  if (s.passthrough) s.showTray = true;
+  if (!s.visible) s.showTray = true;
+  return s;
+}
+
+// Intent-aware correction for an incoming settings patch: decide from what the user
+// asked to change, then set the fields that must follow. "Hiding the tray" wins over
+// "hiding the pet" when a patch (e.g. an imported config) contains both.
+function enforceVisibilityPatch(patch) {
+  const p = { ...(patch || {}) };
+  const wantsHiddenTray = p.showTray === false;
+  const wantsHiddenPet = p.visible === false;
+  if (wantsHiddenTray) {
+    p.visible = true;
+    p.passthrough = false;
+  } else if (wantsHiddenPet) {
+    p.showTray = true;
+  }
+  if (p.passthrough === true) p.showTray = true;
+  return p;
+}
+
+module.exports = {
+  DEFAULT_SETTINGS, IDLE_ACTIONS, CLICK_EXPRESSIONS, THEMES, THEME_IDS, THEME_STYLES,
+  Z_ORDER_LABELS, Z_ORDER_OPTIONS, SIDEBAR_POSITIONS, normalizeVisibility, enforceVisibilityPatch
+};

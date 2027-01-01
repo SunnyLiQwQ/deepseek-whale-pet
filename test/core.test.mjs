@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert';
 import { computeBounds, capturePosition, BASE_WIDTH, BASE_HEIGHT } from '../src/main/layout.cjs';
 import { normalize } from '../src/main/settings-store.cjs';
+import { enforceVisibilityPatch } from '../src/shared/settings.cjs';
 
 const WA = { x: 0, y: 0, width: 1920, height: 1040 };
 
@@ -52,4 +53,45 @@ test('normalize fills defaults', () => {
   assert.strictEqual(s.theme, 'white');
   assert.strictEqual(s.locked, false);
   assert.strictEqual(s.lookAtCursor, true);
+});
+
+test('visibility rules: hiding the pet forces the tray on', () => {
+  const p = enforceVisibilityPatch({ visible: false });
+  assert.strictEqual(p.visible, false);
+  assert.strictEqual(p.showTray, true);
+  // A stored state with both hidden resolves to "tray hidden, pet visible".
+  const s = normalize({ visible: false, showTray: false });
+  assert.strictEqual(s.visible, true);
+  assert.strictEqual(s.showTray, false);
+  assert.strictEqual(s.passthrough, false);
+  // Hidden pet + visible tray stays hidden (and is recoverable).
+  const s2 = normalize({ visible: false, showTray: true });
+  assert.strictEqual(s2.visible, false);
+  assert.strictEqual(s2.showTray, true);
+});
+
+test('visibility rules: hiding the tray shows the pet and disables stealth', () => {
+  const p = enforceVisibilityPatch({ showTray: false });
+  assert.strictEqual(p.showTray, false);
+  assert.strictEqual(p.visible, true);
+  assert.strictEqual(p.passthrough, false);
+  // Conflicting patch (e.g. imported config): hiding the tray wins.
+  const both = enforceVisibilityPatch({ showTray: false, visible: false, passthrough: true });
+  assert.strictEqual(both.showTray, false);
+  assert.strictEqual(both.visible, true);
+  assert.strictEqual(both.passthrough, false);
+  // Stored stealth without a tray is normalized to a clickable pet with tray hidden.
+  const s = normalize({ showTray: false, passthrough: true });
+  assert.strictEqual(s.showTray, false);
+  assert.strictEqual(s.visible, true);
+  assert.strictEqual(s.passthrough, false);
+});
+
+test('visibility rules: stealth forces the tray on', () => {
+  const p = enforceVisibilityPatch({ passthrough: true });
+  assert.strictEqual(p.passthrough, true);
+  assert.strictEqual(p.showTray, true);
+  const s = normalize({ showTray: true, visible: true, passthrough: true });
+  assert.strictEqual(s.passthrough, true);
+  assert.strictEqual(s.showTray, true);
 });

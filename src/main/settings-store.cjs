@@ -1,7 +1,7 @@
 // Persistent settings: loads/validates settings.json from userData directory.
 const fs = require('node:fs');
 const path = require('node:path');
-const { DEFAULT_SETTINGS, IDLE_ACTIONS, CLICK_EXPRESSIONS, THEME_IDS, SIDEBAR_POSITIONS } = require('../shared/settings.cjs');
+const { DEFAULT_SETTINGS, IDLE_ACTIONS, CLICK_EXPRESSIONS, THEME_IDS, SIDEBAR_POSITIONS, normalizeVisibility } = require('../shared/settings.cjs');
 
 const clone = (v) => JSON.parse(JSON.stringify(v));
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -49,7 +49,9 @@ function normalize(input) {
   const validClickIds = CLICK_EXPRESSIONS.map((a) => a.id);
   if (!Array.isArray(s.clickExpressions)) s.clickExpressions = validClickIds.slice();
   else s.clickExpressions = s.clickExpressions.filter((id) => validClickIds.includes(id));
-  return s;
+  // Keep the pet recoverable even if settings.json was edited by hand or came from
+  // an older version (hidden pet without tray, stealth without tray, ...).
+  return normalizeVisibility(s);
 }
 
 // ------------------------------------------------------------------ config import

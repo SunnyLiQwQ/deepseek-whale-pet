@@ -6,7 +6,7 @@ const layout = require('./layout.cjs');
 const win32 = require('./win32.cjs');
 const { getStore } = require('./store-access.cjs');
 const { registerScheme, serveApp } = require('./protocol.cjs');
-const { THEMES, THEME_STYLES } = require('../shared/settings.cjs');
+const { THEMES, THEME_STYLES, enforceVisibilityPatch } = require('../shared/settings.cjs');
 const { validateConfigSettings } = require('./settings-store.cjs');
 const { checkForUpdate } = require('./update-check.cjs');
 const { confirmQuit: askQuit } = require('./quit-confirm.cjs');
@@ -202,6 +202,9 @@ function broadcast(channel, payload) {
 
 function updateSettings(patch) {
   const prev = store.load();
+  // Keep the pet recoverable: hiding the pet/tray or enabling stealth forces a
+  // consistent combination of visible / showTray / passthrough (see the helper).
+  patch = enforceVisibilityPatch(patch);
   // Passthrough needs a usable tray (it's the only way to recover from click-through
   // mode). If the tray can't be created, reject the passthrough change so the user is
   // never locked out.

@@ -134,11 +134,28 @@ function applyTheme(themeId) {
 function render() {
   if (!settings) return;
   for (const [id, key] of toggles) $(id).checked = !!settings[key];
-  // 隐身模式 needs the tray (the only way to recover); gate it on tray availability.
-  $('passthrough').disabled = !traySupported;
-  $('passthrough-sub').textContent = traySupported
-    ? '桌宠只显示、不响应任何鼠标操作，只跟随光标'
-    : '托盘图标无法显示，无法开启隐身模式';
+  // The pet must stay recoverable: hiding the pet forces the tray on, hiding the
+  // tray forces the pet visible and stealth off, and stealth forces the tray on.
+  // The main process enforces the same rules; disable the constrained switches here
+  // so the UI shows why a combination is not available.
+  const petHidden = !settings.visible;
+  const trayHidden = !settings.showTray;
+  $('visible').disabled = trayHidden;
+  $('tray').disabled = petHidden || !!settings.passthrough;
+  $('passthrough').disabled = !traySupported || trayHidden;
+  $('visible-sub').textContent = trayHidden
+    ? '隐藏托盘图标时，桌宠必须保持显示'
+    : '在桌面显示/隐藏桌宠';
+  $('tray-sub').textContent = petHidden
+    ? '隐藏桌宠时，托盘图标必须显示'
+    : settings.passthrough
+      ? '隐身模式下，托盘图标必须显示'
+      : '在系统托盘显示桌宠图标';
+  $('passthrough-sub').textContent = !traySupported
+    ? '托盘图标无法显示，无法开启隐身模式'
+    : trayHidden
+      ? '隐藏托盘图标时无法开启隐身模式'
+      : '桌宠只显示、不响应任何鼠标操作，只跟随光标';
   for (const [id, key, , , fmt] of sliders) {
     $(id).value = settings[key];
     $(id + '-val').textContent = fmt(settings[key]);
