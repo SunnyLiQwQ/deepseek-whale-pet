@@ -1,7 +1,6 @@
 # Deepseek Whale Pet
 
-基于 **Electron + PixiJS + Live2D Cubism** 的 Windows 桌面宠物，角色为「大肥鱼」。
-本桌宠基本由 DeepSeek V4 Pro / V4.1 Flash 制作。
+> 本桌宠基本由 DeepSeek V4 Pro / V4.1 Flash 制作
 
 ## 功能
 
