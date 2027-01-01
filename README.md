@@ -1,5 +1,7 @@
 # Deepseek Whale Pet
 
+基于 Electron + PixiJS + Live2D Cubism 的 Windows 大肥鱼桌宠
+
 > 本桌宠基本由 DeepSeek V4 Pro / V4.1 Flash 制作
 
 ## 功能
