@@ -41,6 +41,48 @@ function copyDir(srcDir, dstDir) {
 function readJSON(p) { return JSON.parse(fs.readFileSync(p, 'utf8')); }
 function writeJSON(p, data) { fs.writeFileSync(p, JSON.stringify(data, null, '\t'), 'utf8'); }
 
+// The source texture atlas is huge (tiles up to 8192x8192) — ~590 MB of RGBA once
+// decoded, which is absurd for a desktop pet. We build a "low resource" variant for
+// the 低占用模式 toggle: a parallel set of downscaled textures (<=2048px, ~9x less
+// VRAM) plus a second model3.json pointing at them. The full-res originals are left
+// untouched so the toggle can switch between full (~590MB) and low (~64MB) texture
+// sets at runtime. Live2D UVs are normalized (0..1), so resizing tiles is safe.
+const TEXTURE_MAX = 2048;
+
+async function generateLowVariant(dstDir) {
+  try {
+    const { default: sharp } = await import('sharp');
+    const modelJsonPath = path.join(dstDir, '大肥鱼.model3.json');
+    if (!fs.existsSync(modelJsonPath)) return;
+    const modelJson = readJSON(modelJsonPath);
+    const textures = (modelJson.FileReferences && modelJson.FileReferences.Textures) || [];
+    if (!textures.length) return;
+    const lowTextures = [];
+    for (const rel of textures) {
+      const src = path.join(dstDir, rel);
+      if (!fs.existsSync(src)) { lowTextures.push(rel); continue; }
+      const parsed = path.parse(rel);           // dir "大肥鱼.4096", base "texture_00.png"
+      const lowDir = path.join(dstDir, parsed.dir + '.low');
+      fs.mkdirSync(lowDir, { recursive: true });
+      const dst = path.join(lowDir, parsed.base);
+      const meta = await sharp(src).metadata();
+      if (meta.width && meta.width <= TEXTURE_MAX && meta.height <= TEXTURE_MAX) {
+        fs.copyFileSync(src, dst);
+      } else {
+        await sharp(src).resize(TEXTURE_MAX, TEXTURE_MAX, { fit: 'inside', withoutEnlargement: true }).png().toFile(dst);
+      }
+      lowTextures.push(parsed.dir + '.low/' + parsed.base);
+    }
+    const lowJson = JSON.parse(JSON.stringify(modelJson));
+    lowJson.FileReferences.Textures = lowTextures;
+    const lowPath = modelJsonPath.replace(/\.model3\.json$/, '.model3.low.json');
+    writeJSON(lowPath, lowJson);
+    console.log(`  low-resource model -> ${path.basename(lowPath)} (${lowTextures.length} textures)`);
+  } catch (err) {
+    console.warn('[texture] low variant skipped:', err.message);
+  }
+}
+
 /** 读取 motion3.json 每条曲线在动画结束时的值 */
 function endValues(motion) {
   const out = {};
@@ -141,10 +183,14 @@ for (const m of motions) {
 modelJson.FileReferences.Motions = motionGroups;
 writeJSON(modelJsonPath, modelJson);
 
+// 3.5) 低占用变体：并行生成一份降采样贴图 + 对应的 model3.low.json（不动原图）
+await generateLowVariant(DST);
+
 // 4) 写入渲染进程使用的清单
 const manifest = {
   name: '大肥鱼 (DeepSeek-chan)',
   modelFile: '大肥鱼.model3.json',
+  modelFileLow: '大肥鱼.model3.low.json',
   expressions: expressions.map(({ id, label }) => ({ id, label })),
   motions,
   gestures

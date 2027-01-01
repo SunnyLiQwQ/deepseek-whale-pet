@@ -39,7 +39,8 @@ const toggles = [
   ['idle', 'idleMoves'],
   ['bubbles', 'bubbles'],
   ['tray', 'showTray'],
-  ['autostart', 'autostart']
+  ['autostart', 'autostart'],
+  ['lowpower', 'lowPower']
 ];
 const sliders = [
   ['scale', 'scale', 0.45, 1.8, (v) => `${Math.round(v * 100)}%`],

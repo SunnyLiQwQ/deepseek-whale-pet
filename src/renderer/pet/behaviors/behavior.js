@@ -132,6 +132,7 @@ export class BehaviorController {
   /** A normal click reaction (bubble + expression + squash). */
   async react() {
     if (!this.model.ready) return;
+    this.model.wake();
     const level = this.settings.reactionLevel;
     const m = this.model.model;
     const base = this.model._scale;

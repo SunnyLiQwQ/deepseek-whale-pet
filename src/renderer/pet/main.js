@@ -10,8 +10,9 @@ const canvas = document.getElementById('stage');
 const root = document.getElementById('app');
 
 // Model assets are served from the project root by the `pet://` protocol.
-const modelUrl = `${location.origin}/assets/model/${manifest.modelFile}`;
-const model = new PetModel({ canvas, modelUrl });
+const modelUrlFull = `${location.origin}/assets/model/${manifest.modelFile}`;
+const modelUrlLow = `${location.origin}/assets/model/${manifest.modelFileLow || manifest.modelFile}`;
+const model = new PetModel({ canvas, modelUrl: modelUrlFull });
 // Reactions are enabled now that the model renders correctly. Set this to true only
 // for a diagnostic neutral-face check.
 model.lockDefaultExpression = false;
@@ -117,15 +118,27 @@ async function bootstrap() {
   applyTheme(settings.theme, themes);
   behavior.applySettings(settings);
   sidebar.applySettings(settings);
+  // Pick the texture set and idle-throttle behaviour before the model loads.
+  model.modelUrl = settings.lowPower ? modelUrlLow : modelUrlFull;
+  model.setLowPower(!!settings.lowPower);
 
   window.pet.onSettings((s) => {
-    const prevViewZoom = settings ? settings.viewZoom : undefined;
+    const prev = settings;
+    const prevViewZoom = prev ? prev.viewZoom : undefined;
+    const prevLowPower = prev ? !!prev.lowPower : false;
     settings = s;
     applyTheme(settings.theme, themes);
     behavior.applySettings(s);
     sidebar.applySettings(s);
     if (s.viewZoom !== undefined && s.viewZoom !== prevViewZoom) {
       model.setViewZoom(s.viewZoom);
+    }
+    if (s.lowPower !== undefined && !!s.lowPower !== prevLowPower) {
+      const useLow = !!s.lowPower;
+      model.setLowPower(useLow);
+      // Reload with the matching texture set (full vs low-res). The model is briefly
+      // removed while loading, then the window shape is refreshed once it is back.
+      model.reload(useLow ? modelUrlLow : modelUrlFull).then(() => updateShape());
     }
     updateShape();
   });

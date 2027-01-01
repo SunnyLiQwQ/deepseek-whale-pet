@@ -1,6 +1,7 @@
 {
 	"name": "大肥鱼 (DeepSeek-chan)",
 	"modelFile": "大肥鱼.model3.json",
+	"modelFileLow": "大肥鱼.model3.low.json",
 	"expressions": [
 		{
 			"id": "体型1",

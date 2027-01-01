@@ -224,7 +224,11 @@ function sendCursor(force = false) {
   const now = Date.now();
   const moved = Math.hypot(c.x - lastCursor.x, c.y - lastCursor.y) >= 2;
   if (moved) { lastCursor = c; movingUntil = now + 600; }
-  if (!force && now - lastSendAt < 33) return;
+  // Send only when the cursor actually moved (or when forced). A stationary cursor
+  // needs no update — gaze/hover are already in place — so this cuts the idle IPC
+  // stream from ~30Hz to a ~2Hz heartbeat (kept so a window move under a still
+  // cursor still corrects the gaze within half a second).
+  if (!force && !moved && now - lastSendAt < 500) return;
   lastSendAt = now;
   const b = petWin.getBounds();
   petWin.webContents.send('cursor:update', {

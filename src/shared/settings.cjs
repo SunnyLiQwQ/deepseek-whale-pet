@@ -140,6 +140,7 @@ const DEFAULT_SETTINGS = {
   showTray: true,     // whether to show the system tray icon
   rightClickSettings: true, // right-click the pet opens the settings window
   passthrough: false, // click-through mode: pet ignores all mouse, only watches cursor
+  lowPower: false,    // 低占用模式: smaller textures + throttled idle rendering (less CPU/GPU/RAM)
   theme: 'white',     // UI theme id (see THEMES)
   autostart: false
 };

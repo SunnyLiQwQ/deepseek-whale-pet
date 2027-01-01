@@ -88,8 +88,11 @@ npm run prepare:model
 `prepare:model` 会：
 
 - 复制模型资源到 `assets/model/`；
+- 生成**低占用贴图**（最长边 ≤2048px）到 `assets/model/*.low/`，以及 `大肥鱼.model3.low.json`（供设置里的「低占用模式」使用）；
 - 生成系统托盘图标 `assets/icon.png` / `assets/icon.ico`；
 - 生成渲染层清单 `src/renderer/pet/model-manifest.json`。
+
+> 从旧版本升级后请重新运行一次 `npm run prepare:model`，否则缺少低占用贴图变体。
 
 若模型目录不在默认位置（默认查找项目父目录下的 `DeepSeekLive2D\DeepSeek`），用环境变量指定：
 

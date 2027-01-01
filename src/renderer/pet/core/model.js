@@ -56,6 +56,16 @@ export class PetModel {
     // When true, ALL expressions are forced back to the default (neutral) face.
     // Useful for diagnosing model issues: turns off every expression/gesture hold.
     this.lockDefaultExpression = false;
+    // Render throttling. The model (with physics) technically animates every frame,
+    // but when the cursor is still and no motion/expression is playing, only the slow
+    // physics sway changes — 30fps is indistinguishable there and roughly halves GPU
+    // and CPU. We track "activity" and dial the ticker between 60fps (active) and
+    // 30fps (idle) instead of rendering 60 near-identical frames every second forever.
+    this._active = true;
+    this._lastActivity = 0;
+    this._idleTimer = null;
+    this._lastFocus = { x: Infinity, y: Infinity };
+    this._lowPower = false;
   }
 
   async init() {
@@ -74,7 +84,31 @@ export class PetModel {
     this.app = app;
     this._resize();
 
-    const model = await Live2DModel.from(this.modelUrl, {
+    await this._loadModel(this.modelUrl);
+
+    if (typeof ResizeObserver !== 'undefined') {
+      this._ro = new ResizeObserver(() => {
+        this._resize();
+        this.fit();
+        // The window shape is derived from the alpha mask, so it must be rebuilt when
+        // the window size changes (otherwise the shape no longer matches the model).
+        this._scheduleMaskRebuild();
+      });
+      this._ro.observe(this.canvas.parentElement);
+    } else {
+      window.addEventListener('resize', () => { this._resize(); this.fit(); this._scheduleMaskRebuild(); });
+    }
+
+    // Build the alpha hit-mask once the first frame has been drawn.
+    app.ticker.addOnce(() => this.buildHitMask());
+    this.ready = true;
+    return this;
+  }
+
+  /** Load a Live2D model from `url`, wire its setup, and fit it. Used by init() and reload(). */
+  async _loadModel(url) {
+    const app = this.app;
+    const model = await Live2DModel.from(url, {
       autoInteract: false,   // we drive focus / hit-testing ourselves
       autoUpdate: true,
       ticker: app.ticker,    // update the model on the same ticker that renders it
@@ -86,6 +120,7 @@ export class PetModel {
       motionPreload: 'NONE',
     });
     this.model = model;
+    this.modelUrl = url;
     app.stage.addChild(model);
 
     model.anchor.set(0.5, 0.5); // pivot at the canvas center
@@ -123,24 +158,30 @@ export class PetModel {
     this._hideDrawables(model, ['ArtMesh3']);
 
     this.fit();
+  }
 
-    if (typeof ResizeObserver !== 'undefined') {
-      this._ro = new ResizeObserver(() => {
-        this._resize();
-        this.fit();
-        // The window shape is derived from the alpha mask, so it must be rebuilt when
-        // the window size changes (otherwise the shape no longer matches the model).
-        this._scheduleMaskRebuild();
-      });
-      this._ro.observe(this.canvas.parentElement);
-    } else {
-      window.addEventListener('resize', () => { this._resize(); this.fit(); this._scheduleMaskRebuild(); });
+  /**
+   * Reload the model from a different model3.json (e.g. switching between the full and
+   * low-resource texture sets when 低占用模式 is toggled). Destroys the current model —
+   * including its GPU textures — then loads and fits the replacement in place.
+   */
+  async reload(url) {
+    if (!this.app) { this.modelUrl = url; return this.init(); }
+    const old = this.model;
+    if (old) {
+      this.app.stage.removeChild(old);
+      try { old.destroy({ children: true, texture: true, baseTexture: true }); } catch {}
     }
-
-    // Build the alpha hit-mask once the first frame has been drawn.
-    app.ticker.addOnce(() => this.buildHitMask());
+    this.model = null;
+    this.hitMask = null;
+    this.ready = false;
+    this._lastFocus = { x: Infinity, y: Infinity };
+    await this._loadModel(url);
     this.ready = true;
-    return this;
+    this._wake();
+    // Rebuild the hit mask on the next tick, after the replacement model has been
+    // updated and rendered once (matches init(), so the mask reflects the fitted pose).
+    this.app.ticker.addOnce(() => this.buildHitMask());
   }
 
   /** Called after a resize rebuilds the hit mask. */
@@ -204,6 +245,7 @@ export class PetModel {
     this.model.y = modelY;
     this._scale = s;
     this._position = { x: modelX, y: modelY };
+    this._wake();
   }
 
   /**
@@ -220,6 +262,7 @@ export class PetModel {
     if (this.model && this.app) {
       this.fit();
       this._scheduleMaskRebuild();
+      this._wake();
     }
   }
 
@@ -346,6 +389,13 @@ export class PetModel {
     const gain = 1.6;
     const nx = Math.max(-1, Math.min(1, ((px - W / 2) / (W / 2)) * gain));
     const ny = Math.max(-1, Math.min(1, (-(py - H / 2) / (H / 2)) * gain));
+    // Only wake when the gaze target actually moved. The ~2Hz cursor heartbeat keeps
+    // re-sending the same position and must not hold the renderer at 60fps forever.
+    if (Math.abs(nx - this._lastFocus.x) > 0.01 || Math.abs(ny - this._lastFocus.y) > 0.01) {
+      this._lastFocus.x = nx;
+      this._lastFocus.y = ny;
+      this._wake();
+    }
     this.model.internalModel.focusController.focus(nx, ny);
   }
 
@@ -353,11 +403,13 @@ export class PetModel {
   lookNeutral() {
     if (!this.model) return;
     this.model.internalModel.focusController.focus(0, 0);
+    this._wake();
   }
 
   /** Set (name) or clear (null) a persistent expression. */
   async setExpression(name) {
     if (!this.model) return false;
+    this._wake();
     // When locked to default, reject any named expression (keep the neutral face).
     if (this.lockDefaultExpression && name) {
       this._resetExpressionManager();
@@ -391,7 +443,7 @@ export class PetModel {
   }
 
   /** Play a named motion (manifest id) at FORCE priority. */
-  playMotion(id, priority = 3) {
+  async playMotion(id, priority = 3) {
     if (!this.model) return Promise.resolve(false);
     const meta = this.motions.find((m) => m.id === id);
     if (!meta) return Promise.resolve(false);
@@ -399,6 +451,7 @@ export class PetModel {
     if (!defs) return Promise.resolve(false);
     const index = defs.findIndex((d) => d.Name === id || (d.File && d.File.endsWith(id + '.motion3.json')));
     if (index < 0) return Promise.resolve(false);
+    this._wake();
     return this.model.motion(meta.group, index, priority);
   }
 
@@ -407,6 +460,7 @@ export class PetModel {
     if (!this.model) return Promise.resolve(false);
     const mgr = this.model.internalModel.motionManager;
     if (!mgr) return Promise.resolve(false);
+    this._wake();
     return mgr.startRandomMotion('idle', 1);
   }
 
@@ -436,6 +490,64 @@ export class PetModel {
       }, durationMs * 0.85);
     }
   }
+
+  /** Report activity so the renderer stays at full speed; called by any model change. */
+  _wake() {
+    this._lastActivity = Date.now();
+    if (!this._active) {
+      this._active = true;
+      this._applyActive();
+    }
+    if (this._lowPower && !this._idleTimer) {
+      this._idleTimer = setTimeout(() => this._settleCheck(), 1000);
+    }
+  }
+
+  _applyActive() {
+    const t = this.app && this.app.ticker;
+    if (t) t.maxFPS = (!this._lowPower || this._active) ? 0 : 30;
+  }
+
+  /**
+   * Turn 低占用模式 on/off. When on, idle rendering is throttled to 30fps (see _settleCheck);
+   * when off, the renderer always runs at full speed. The texture switch itself is done
+   * separately by reloading the model (see reload()).
+   */
+  setLowPower(v) {
+    const low = !!v;
+    if (low === this._lowPower) return;
+    this._lowPower = low;
+    if (!low) {
+      if (this._idleTimer) { clearTimeout(this._idleTimer); this._idleTimer = null; }
+      this._active = true;
+    }
+    this._applyActive();
+  }
+
+  /** True while the Live2D motion manager is still playing a motion. */
+  _isMotionPlaying() {
+    const mgr = this.model && this.model.internalModel && this.model.internalModel.motionManager;
+    return !!(mgr && mgr.playing);
+  }
+
+  _settleCheck() {
+    this._idleTimer = null;
+    // A motion is still running, or something happened just now — keep watching.
+    if (this._isMotionPlaying() || Date.now() - this._lastActivity < 800) {
+      this._idleTimer = setTimeout(() => this._settleCheck(), 500);
+      return;
+    }
+    if (this._active) {
+      this._active = false;
+      this._applyActive();
+    }
+  }
+
+  /** True while rendering at full speed (motion/expression/gaze active). */
+  isActive() { return this._active; }
+
+  /** External "something changed" signal (e.g. the click squash in the behavior layer). */
+  wake() { this._wake(); }
 
   destroy() {
     this._ro?.disconnect();
