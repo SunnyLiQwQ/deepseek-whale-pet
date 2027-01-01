@@ -28,6 +28,7 @@ let movingUntil = 0;
 let lastSendAt = 0;
 let quitting = false;
 let dragBase = null;
+let petReady = false; // true once the pet window has fired ready-to-show
 
 // Fail fast when Electron cannot write to its userData directory. This happens
 // when the project was extracted into a Low-integrity folder (e.g. an AI-agent
@@ -65,6 +66,9 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on('second-instance', () => {
+    // Launching the app again restores a hidden pet (also the recovery path when
+    // the tray icon is disabled). Otherwise just re-assert the current z-order.
+    if (!store.load().visible) { updateSettings({ visible: true }); return; }
     if (petWin && !petWin.isDestroyed()) { petWin.showInactive(); applyZOrder(store.load().zOrder); }
   });
 }
@@ -88,9 +92,10 @@ function windowIcon() {
 }
 
 function createPetWindow() {
+  if (petWin && !petWin.isDestroyed()) return petWin;
   const s = store.load();
   const b = layout.computeBounds(screen.getPrimaryDisplay().workArea, s.position, s.scale);
-  petWin = new BrowserWindow({
+  const win = new BrowserWindow({
     ...b,
     frame: false, transparent: true, backgroundColor: '#00000000',
     resizable: false, movable: true, maximizable: false, minimizable: false,
@@ -102,23 +107,51 @@ function createPetWindow() {
       backgroundThrottling: false, spellcheck: false
     }
   });
-  petWin.setMenu(null);
-  if (win32.IS_WIN) { win32.setNoActivate(petWin); win32.setToolWindow(petWin); }
+  petWin = win;
+  petReady = false;
+  win.setMenu(null);
+  if (win32.IS_WIN) { win32.setNoActivate(win); win32.setToolWindow(win); }
   // NO setIgnoreMouseEvents here — instead the window SHAPE is trimmed to the character
   // (and sidebar) so transparent regions are not part of the window and clicks pass
   // through naturally. The renderer reports the opaque mask and we setShape() it.
-  petWin.loadURL('pet://app/dist/pet/index.html');
-  petWin.once('ready-to-show', () => {
-    const s = store.load();
-    applyOpacity(s.opacity);
-    petWin.showInactive();
-    applyVisible(s.visible);   // after showInactive so a saved "hidden" state sticks
-    applyZOrder(s.zOrder);
-    applyPassthrough(s.passthrough);
+  win.loadURL('pet://app/dist/pet/index.html');
+  win.once('ready-to-show', () => {
+    if (win.isDestroyed()) return;
+    const cur = store.load();
+    // Hidden while the page was still loading: never show it, just release it.
+    if (!cur.visible) { destroyPetWindow(); return; }
+    petReady = true;
+    applyOpacity(cur.opacity);
+    win.showInactive();
+    applyZOrder(cur.zOrder);
+    applyPassthrough(cur.passthrough);
+    startCursorLoop();
     sendCursor(true);
+    console.log('[pet] window shown');
   });
-  petWin.on('closed', () => { petWin = null; });
-  return petWin;
+  win.on('closed', () => {
+    // Only clear state when this is still the active window (a quick hide/show may
+    // already have created its replacement).
+    if (petWin === win) { petWin = null; petReady = false; dragBase = null; stopCursorLoop(); }
+  });
+  return win;
+}
+
+// Hide means DESTROY, not hide(): the pet renderer runs with backgroundThrottling
+// off, so a hidden BrowserWindow keeps its Pixi ticker, shape-refresh interval and
+// cursor IPC alive and holds its textures. Destroying the window lets Chromium exit
+// the renderer process and free the GPU textures, so a hidden pet costs almost
+// nothing. Showing again recreates the window and reloads the model.
+function destroyPetWindow() {
+  const win = petWin;
+  petWin = null;
+  petReady = false;
+  dragBase = null;
+  stopCursorLoop();
+  if (win && !win.isDestroyed()) {
+    win.destroy();
+    console.log('[pet] window hidden — renderer released');
+  }
 }
 
 function applyZOrder(zOrder) {
@@ -144,9 +177,12 @@ function applyOpacity(opacity) {
 
 // Show/hide the pet window. Kept in sync with the tray menu and the settings toggle.
 function applyVisible(visible) {
-  if (!petWin || petWin.isDestroyed()) return;
-  if (visible) { if (!petWin.isVisible()) petWin.showInactive(); }
-  else if (petWin.isVisible()) petWin.hide();
+  if (visible) {
+    if (!petWin || petWin.isDestroyed()) { createPetWindow(); return; }
+    if (petReady && !petWin.isVisible()) petWin.showInactive();
+  } else {
+    destroyPetWindow();
+  }
 }
 
 function applyAutostart(enabled) {
@@ -223,10 +259,9 @@ function openSettings(tab) {
     settingsWin.show(); settingsWin.focus();
     settingsWin.webContents.send('settings:init', { settings: store.load(), themes: THEMES, themeStyles: THEME_STYLES, tab: tab || 'general', version: app.getVersion(), traySupported });
   });
-  // Reuse the window: hide instead of destroy, so reopening is instant and reliable.
-  settingsWin.on('close', (e) => {
-    if (!quitting) { e.preventDefault(); settingsWin.hide(); }
-  });
+  // Destroy (not hide) on close: a hidden settings window keeps its renderer process
+  // alive, which would defeat the memory savings when the pet is hidden as well.
+  // Reopening recreates the window from the local page, which is fast.
   settingsWin.on('closed', () => { settingsWin = null; });
 }
 
@@ -257,6 +292,10 @@ function sendCursor(force = false) {
 function startCursorLoop() {
   if (cursorTimer) return;
   cursorTimer = setInterval(() => sendCursor(false), 33);
+}
+
+function stopCursorLoop() {
+  if (cursorTimer) { clearInterval(cursorTimer); cursorTimer = null; }
 }
 
 // ----------------------------------------------------------------- drag
@@ -442,7 +481,7 @@ function registerIpc() {
     broadcast('settings:changed', next);
     return next;
   });
-  ipcMain.handle('settings:close', () => { if (settingsWin && !settingsWin.isDestroyed()) settingsWin.hide(); });
+  ipcMain.handle('settings:close', () => { if (settingsWin && !settingsWin.isDestroyed()) settingsWin.close(); });
   ipcMain.handle('settings:minimize', () => { if (settingsWin && !settingsWin.isDestroyed()) settingsWin.minimize(); });
   ipcMain.handle('settings:quit', () => { quitting = true; app.quit(); });
   ipcMain.handle('settings:confirm', async (_e, opts) => {
@@ -562,12 +601,13 @@ function stopSettingsDrag() { if (settingsDragTimer) { clearInterval(settingsDra
 app.whenReady().then(() => {
   serveApp(APP_ROOT);
   registerIpc();
-  createPetWindow();
+  // A saved "hidden" state must not load the renderer at all: the pet window is
+  // only created when it should actually be shown.
+  if (store.load().visible) createPetWindow();
   applyTray();
   // Probe whether the tray can be created at all (for the 隐身模式 gate), even when
   // "显示托盘图标" is off; release the probe tray afterwards if it isn't wanted.
   if (!tray && createTray()) destroyTray();
-  startCursorLoop();
   applyAutostart(store.load().autostart);
 });
 
