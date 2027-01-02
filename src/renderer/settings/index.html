@@ -325,14 +325,6 @@
               <button id="config-status-close" class="config-close" title="关闭">✕</button>
             </div>
             <div class="row">
-              <div><div class="lab">检查更新</div><div class="sub">仅点击时访问 GitHub 检查是否有新版本</div></div>
-              <button class="btn" id="btn-check-update">检查更新</button>
-            </div>
-            <div id="update-status" class="config-status" hidden>
-              <span id="update-status-text"></span>
-              <button id="update-status-close" class="config-close" title="关闭">✕</button>
-            </div>
-            <div class="row">
               <div><div class="lab">显示托盘图标</div><div class="sub" id="tray-sub">在系统托盘显示桌宠图标</div></div>
               <label class="toggle"><input type="checkbox" id="tray" /><span class="sl"></span></label>
             </div>
@@ -341,7 +333,7 @@
               <label class="toggle"><input type="checkbox" id="autostart" /><span class="sl"></span></label>
             </div>
             <div class="row">
-              <div><div class="lab">隐身模式</div><div class="sub" id="passthrough-sub">桌宠只显示、不响应任何鼠标操作，只跟随光标</div></div>
+              <div><div class="lab">隐身模式</div><div class="sub" id="passthrough-sub">桌宠只显示、不响应任何鼠标操作</div></div>
               <label class="toggle"><input type="checkbox" id="passthrough" /><span class="sl"></span></label>
             </div>
             <div class="actions" style="margin-top: 12px;">
@@ -366,6 +358,16 @@
             <div class="row">
               <div><div class="lab">GitHub 仓库</div><div class="sub">项目源码与更新</div></div>
               <a class="link ext-link" href="#" data-external="https://github.com/SunnyLiQwQ/deepseek-whale-pet" title="在默认浏览器中打开仓库">SunnyLiQwQ/deepseek-whale-pet ↗</a>
+            </div>
+          </div>
+          <div class="card">
+            <div class="row">
+              <div><div class="lab">检查更新</div><div class="sub">仅点击时访问 GitHub 检查是否有新版本</div></div>
+              <button class="btn" id="btn-check-update">检查更新</button>
+            </div>
+            <div id="update-status" class="config-status" hidden>
+              <span id="update-status-text"></span>
+              <button id="update-status-close" class="config-close" title="关闭">✕</button>
             </div>
           </div>
           <div class="card credit">
