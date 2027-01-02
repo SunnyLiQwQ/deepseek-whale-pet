@@ -163,6 +163,14 @@ function render() {
   const interval = $('idleInterval');
   interval.value = settings.idleIntervalSeconds ?? 20;
   $('sidebarPos').value = settings.sidebarPosition || 'right';
+  // 性能优化 selects.
+  $('textureSize').value = settings.textureSize || 'full';
+  $('idleFps').value = String(settings.idleFps ?? 60);
+  $('activeFps').value = String(settings.activeFps ?? 60);
+  $('cursorPollMs').value = String(settings.cursorPollMs ?? 33);
+  $('lowpower-sub').textContent = settings.lowPower
+    ? '已启用：1024px 贴图、空闲 15fps、动作 30fps、光标 66ms'
+    : '一键开启：1024px 贴图、空闲 15fps、动作 30fps、光标 66ms';
   // theme: 主题样式 (纯色/渐变色) is derived from the persisted theme id; the
   // 主题颜色 dropdown only lists the themes of the current style.
   const styleList = themeStyles || [];
@@ -199,7 +207,7 @@ async function update(patch) {
 // Left nav categories: window / action / system / about. The main process may
 // request a tab when opening the window (e.g. 'general' from the tray or pet);
 // unknown/legacy names fall back to the 窗口行为 page.
-const CATEGORY_ALIASES = { general: 'window', window: 'window', action: 'action', system: 'system', about: 'about' };
+const CATEGORY_ALIASES = { general: 'window', window: 'window', action: 'action', perf: 'perf', system: 'system', about: 'about' };
 
 function setCategory(id) {
   const cat = CATEGORY_ALIASES[id] || 'window';
@@ -251,6 +259,10 @@ function bind() {
   });
   $('theme').addEventListener('change', (e) => update({ theme: e.target.value }));
   $('sidebarPos').addEventListener('change', (e) => update({ sidebarPosition: e.target.value }));
+  $('textureSize').addEventListener('change', (e) => update({ textureSize: e.target.value }));
+  $('idleFps').addEventListener('change', (e) => update({ idleFps: Number(e.target.value) }));
+  $('activeFps').addEventListener('change', (e) => update({ activeFps: Number(e.target.value) }));
+  $('cursorPollMs').addEventListener('change', (e) => update({ cursorPollMs: Number(e.target.value) }));
   document.querySelectorAll('#zorder .zcard').forEach((c) => {
     c.addEventListener('click', () => update({ zOrder: Number(c.dataset.z) }));
   });

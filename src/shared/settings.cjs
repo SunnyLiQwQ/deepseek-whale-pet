@@ -193,6 +193,23 @@ const CLICK_EXPRESSIONS = [
 // Where the hover sidebar sits relative to the pet.
 const SIDEBAR_POSITIONS = ['right', 'left', 'top', 'bottom'];
 
+// ------------------------------------------------------------------ performance options
+// 低占用模式 is a one-click preset: it is on exactly while all four values below match
+// the low-power preset. Changing any single option turns it off (or back on if the
+// values happen to match the preset again), so the settings page, sidebar and tray
+// always agree about the current mode.
+const TEXTURE_SIZES = ['full', '2048', '1024'];
+const IDLE_FPS_OPTIONS = [10, 15, 20, 30, 60];
+const ACTIVE_FPS_OPTIONS = [30, 60];
+const CURSOR_POLL_OPTIONS = [16, 33, 66, 100];
+const LOW_POWER_PRESET = { textureSize: '1024', idleFps: 15, activeFps: 30, cursorPollMs: 66 };
+const NORMAL_PRESET = { textureSize: 'full', idleFps: 60, activeFps: 60, cursorPollMs: 33 };
+const PERF_KEYS = Object.keys(LOW_POWER_PRESET);
+
+function isLowPowerPreset(s) {
+  return PERF_KEYS.every((k) => s[k] === LOW_POWER_PRESET[k]);
+}
+
 const DEFAULT_SETTINGS = {
   position: { x: 1, y: 1 },
   scale: 0.8,
@@ -213,7 +230,11 @@ const DEFAULT_SETTINGS = {
   showTray: true,     // whether to show the system tray icon
   rightClickSettings: true, // right-click the pet opens the settings window
   passthrough: false, // click-through mode: pet ignores all mouse, only watches cursor
-  lowPower: false,    // 低占用模式: smaller textures + throttled idle rendering (less CPU/GPU/RAM)
+  lowPower: false,    // 低占用模式: true while the four performance options match the preset
+  textureSize: 'full', // 'full' | '2048' | '1024' (longest side of the low-res texture set)
+  idleFps: 60,         // frame cap while resting (10 / 15 / 20 / 30 / 60)
+  activeFps: 60,       // frame cap while a motion/expression/gaze is active (30 / 60)
+  cursorPollMs: 33,    // cursor polling interval while moving (16 / 33 / 66 / 100 ms)
   theme: 'white',     // UI theme id (see THEMES)
   autostart: false
 };
@@ -261,7 +282,44 @@ function enforceVisibilityPatch(patch) {
   return p;
 }
 
+// Validate the performance fields and migrate configs written before these fields
+// existed (they only had `lowPower`): map the legacy flag to the matching preset.
+function normalizePerformance(s, input) {
+  const src = input && typeof input === 'object' ? input : {};
+  const hasPerf = PERF_KEYS.some((k) => k in src);
+  if (!hasPerf) Object.assign(s, src.lowPower === true ? LOW_POWER_PRESET : NORMAL_PRESET);
+  if (!TEXTURE_SIZES.includes(s.textureSize)) s.textureSize = 'full';
+  if (!IDLE_FPS_OPTIONS.includes(s.idleFps)) s.idleFps = 60;
+  if (!ACTIVE_FPS_OPTIONS.includes(s.activeFps)) s.activeFps = 60;
+  if (!CURSOR_POLL_OPTIONS.includes(s.cursorPollMs)) s.cursorPollMs = 33;
+  s.lowPower = isLowPowerPreset(s);
+  return s;
+}
+
+// Intent-aware correction for an incoming settings patch:
+//   - turning lowPower on applies the low-power preset;
+//   - turning it off restores the normal preset;
+//   - editing an individual option re-derives lowPower from the merged result.
+function applyPerformancePatch(patch, prev) {
+  const p = { ...(patch || {}) };
+  const prevLow = !!(prev && prev.lowPower);
+  if (p.lowPower === true && !prevLow) {
+    Object.assign(p, LOW_POWER_PRESET, { lowPower: true });
+    return p;
+  }
+  if (p.lowPower === false && prevLow) {
+    Object.assign(p, NORMAL_PRESET, { lowPower: false });
+    return p;
+  }
+  if (PERF_KEYS.some((k) => k in p)) {
+    p.lowPower = isLowPowerPreset({ ...(prev || {}), ...p });
+  }
+  return p;
+}
+
 module.exports = {
   DEFAULT_SETTINGS, IDLE_ACTIONS, CLICK_EXPRESSIONS, THEMES, THEME_IDS, THEME_STYLES,
-  Z_ORDER_LABELS, Z_ORDER_OPTIONS, SIDEBAR_POSITIONS, normalizeVisibility, enforceVisibilityPatch
+  Z_ORDER_LABELS, Z_ORDER_OPTIONS, SIDEBAR_POSITIONS, normalizeVisibility, enforceVisibilityPatch,
+  TEXTURE_SIZES, IDLE_FPS_OPTIONS, ACTIVE_FPS_OPTIONS, CURSOR_POLL_OPTIONS,
+  LOW_POWER_PRESET, NORMAL_PRESET, isLowPowerPreset, normalizePerformance, applyPerformancePatch
 };

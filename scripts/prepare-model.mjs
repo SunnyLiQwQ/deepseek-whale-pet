@@ -42,14 +42,18 @@ function readJSON(p) { return JSON.parse(fs.readFileSync(p, 'utf8')); }
 function writeJSON(p, data) { fs.writeFileSync(p, JSON.stringify(data, null, '\t'), 'utf8'); }
 
 // The source texture atlas is huge (tiles up to 8192x8192) — ~592 MB of RGBA once
-// decoded, which is absurd for a desktop pet. We build a "low resource" variant for
-// the 低占用模式 toggle: a parallel set of downscaled textures (<=1024px, ~37x less
-// VRAM) plus a second model3.json pointing at them. The full-res originals are left
-// untouched so the toggle can switch between full (~592MB) and low (~16MB) texture
-// sets at runtime. Live2D UVs are normalized (0..1), so resizing tiles is safe.
-const TEXTURE_MAX = 1024;
+// decoded, which is absurd for a desktop pet. We build two downscaled variants that
+// the 性能优化 settings can switch between at runtime:
+//   1024px -> ~16 MB RGBA (低占用预设)
+//   2048px -> ~64 MB RGBA (均衡)
+// The full-res originals (~592 MB) are left untouched. Live2D UVs are normalized
+// (0..1), so resizing tiles is safe.
+const TEXTURE_VARIANTS = [
+  { size: 1024, dirSuffix: '.low', jsonSuffix: '.model3.low.json' },
+  { size: 2048, dirSuffix: '.low2048', jsonSuffix: '.model3.low2048.json' }
+];
 
-async function generateLowVariant(dstDir) {
+async function generateTextureVariant(dstDir, variant) {
   try {
     const { default: sharp } = await import('sharp');
     const modelJsonPath = path.join(dstDir, '大肥鱼.model3.json');
@@ -62,25 +66,29 @@ async function generateLowVariant(dstDir) {
       const src = path.join(dstDir, rel);
       if (!fs.existsSync(src)) { lowTextures.push(rel); continue; }
       const parsed = path.parse(rel);           // dir "大肥鱼.4096", base "texture_00.png"
-      const lowDir = path.join(dstDir, parsed.dir + '.low');
+      const lowDir = path.join(dstDir, parsed.dir + variant.dirSuffix);
       fs.mkdirSync(lowDir, { recursive: true });
       const dst = path.join(lowDir, parsed.base);
       const meta = await sharp(src).metadata();
-      if (meta.width && meta.width <= TEXTURE_MAX && meta.height <= TEXTURE_MAX) {
+      if (meta.width && meta.width <= variant.size && meta.height <= variant.size) {
         fs.copyFileSync(src, dst);
       } else {
-        await sharp(src).resize(TEXTURE_MAX, TEXTURE_MAX, { fit: 'inside', withoutEnlargement: true }).png().toFile(dst);
+        await sharp(src).resize(variant.size, variant.size, { fit: 'inside', withoutEnlargement: true }).png().toFile(dst);
       }
-      lowTextures.push(parsed.dir + '.low/' + parsed.base);
+      lowTextures.push(parsed.dir + variant.dirSuffix + '/' + parsed.base);
     }
     const lowJson = JSON.parse(JSON.stringify(modelJson));
     lowJson.FileReferences.Textures = lowTextures;
-    const lowPath = modelJsonPath.replace(/\.model3\.json$/, '.model3.low.json');
+    const lowPath = modelJsonPath.replace(/\.model3\.json$/, variant.jsonSuffix);
     writeJSON(lowPath, lowJson);
-    console.log(`  low-resource model -> ${path.basename(lowPath)} (${lowTextures.length} textures)`);
+    console.log(`  ${variant.size}px texture model -> ${path.basename(lowPath)} (${lowTextures.length} textures)`);
   } catch (err) {
-    console.warn('[texture] low variant skipped:', err.message);
+    console.warn(`[texture] ${variant.size}px variant skipped:`, err.message);
   }
+}
+
+async function generateTextureVariants(dstDir) {
+  for (const variant of TEXTURE_VARIANTS) await generateTextureVariant(dstDir, variant);
 }
 
 /** 读取 motion3.json 每条曲线在动画结束时的值 */
@@ -183,14 +191,19 @@ for (const m of motions) {
 modelJson.FileReferences.Motions = motionGroups;
 writeJSON(modelJsonPath, modelJson);
 
-// 3.5) 低占用变体：并行生成一份降采样贴图 + 对应的 model3.low.json（不动原图）
-await generateLowVariant(DST);
+// 3.5) 降采样贴图变体（1024 / 2048）+ 对应的 model3 文件（不动原图）
+await generateTextureVariants(DST);
 
 // 4) 写入渲染进程使用的清单
 const manifest = {
   name: '大肥鱼 (DeepSeek-chan)',
   modelFile: '大肥鱼.model3.json',
   modelFileLow: '大肥鱼.model3.low.json',
+  modelFiles: {
+    full: '大肥鱼.model3.json',
+    '1024': '大肥鱼.model3.low.json',
+    '2048': '大肥鱼.model3.low2048.json'
+  },
   expressions: expressions.map(({ id, label }) => ({ id, label })),
   motions,
   gestures

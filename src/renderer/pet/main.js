@@ -9,10 +9,18 @@ import manifest from './model-manifest.json';
 const canvas = document.getElementById('stage');
 const root = document.getElementById('app');
 
-// Model assets are served from the project root by the `pet://` protocol.
-const modelUrlFull = `${location.origin}/assets/model/${manifest.modelFile}`;
-const modelUrlLow = `${location.origin}/assets/model/${manifest.modelFileLow || manifest.modelFile}`;
-const model = new PetModel({ canvas, modelUrl: modelUrlFull });
+// Model assets are served from the project root by the `pet://` protocol. The
+// 性能优化 setting chooses between the full atlas and the 2048 / 1024px variants;
+// older generated manifests only have modelFile + modelFileLow, so fall back safely.
+const modelFiles = manifest.modelFiles || {};
+const modelFileFull = modelFiles.full || manifest.modelFile;
+const modelFile1024 = modelFiles['1024'] || manifest.modelFileLow || modelFileFull;
+const modelFile2048 = modelFiles['2048'] || modelFile1024;
+function modelUrlFor(textureSize) {
+  const file = textureSize === '1024' ? modelFile1024 : textureSize === '2048' ? modelFile2048 : modelFileFull;
+  return `${location.origin}/assets/model/${file}`;
+}
+const model = new PetModel({ canvas, modelUrl: modelUrlFor('full') });
 // Reactions are enabled now that the model renders correctly. Set this to true only
 // for a diagnostic neutral-face check.
 model.lockDefaultExpression = false;
@@ -92,12 +100,11 @@ function updateShape() {
   window.pet.setShape(rects);
 }
 
-// The shape only needs to follow the character quickly while it is animating. In
-// low-power idle (slow physics sway) a 5Hz refresh is plenty and avoids 15 extra
-// SetWindowRgn calls per second.
+// The shape only needs to follow the character quickly while it is animating. When
+// the configured idle frame rate is low, a slower shape refresh is plenty.
 function scheduleShapeRefresh() {
   if (shapeTimer) clearTimeout(shapeTimer);
-  const delay = model.isIdleThrottled() ? 200 : 50;
+  const delay = model.shapeRefreshDelay();
   shapeTimer = setTimeout(() => {
     shapeTimer = null;
     if (model.ready) updateShape();
@@ -145,14 +152,14 @@ async function bootstrap() {
   applyTheme(settings.theme, themes);
   behavior.applySettings(settings);
   sidebar.applySettings(settings);
-  // Pick the texture set and idle-throttle behaviour before the model loads.
-  model.modelUrl = settings.lowPower ? modelUrlLow : modelUrlFull;
-  model.setLowPower(!!settings.lowPower);
+  // Pick the texture set and frame caps before the model loads.
+  model.modelUrl = modelUrlFor(settings.textureSize);
+  model.setFrameRates(settings.idleFps, settings.activeFps);
 
   window.pet.onSettings((s) => {
     const prev = settings;
     const prevViewZoom = prev ? prev.viewZoom : undefined;
-    const prevLowPower = prev ? !!prev.lowPower : false;
+    const prevTextureSize = prev ? prev.textureSize : undefined;
     settings = s;
     applyTheme(settings.theme, themes);
     behavior.applySettings(s);
@@ -160,12 +167,13 @@ async function bootstrap() {
     if (s.viewZoom !== undefined && s.viewZoom !== prevViewZoom) {
       model.setViewZoom(s.viewZoom);
     }
-    if (s.lowPower !== undefined && !!s.lowPower !== prevLowPower) {
-      const useLow = !!s.lowPower;
-      model.setLowPower(useLow);
-      // Reload with the matching texture set (full vs low-res). The model is briefly
-      // removed while loading, then the window shape is refreshed once it is back.
-      model.reload(useLow ? modelUrlLow : modelUrlFull).then(() => updateShape());
+    if (s.textureSize !== undefined && s.textureSize !== prevTextureSize) {
+      // Reload with the matching texture set. The model is briefly removed while
+      // loading, then the window shape is refreshed once it is back.
+      model.reload(modelUrlFor(s.textureSize)).then(() => updateShape());
+    }
+    if (s.idleFps !== undefined || s.activeFps !== undefined) {
+      model.setFrameRates(s.idleFps, s.activeFps);
     }
     updateShape();
   });

@@ -6,7 +6,7 @@ const layout = require('./layout.cjs');
 const win32 = require('./win32.cjs');
 const { getStore } = require('./store-access.cjs');
 const { registerScheme, serveApp } = require('./protocol.cjs');
-const { THEMES, THEME_STYLES, enforceVisibilityPatch } = require('../shared/settings.cjs');
+const { THEMES, THEME_STYLES, enforceVisibilityPatch, applyPerformancePatch } = require('../shared/settings.cjs');
 const { validateConfigSettings } = require('./settings-store.cjs');
 const { checkForUpdate } = require('./update-check.cjs');
 const { confirmQuit: askQuit } = require('./quit-confirm.cjs');
@@ -29,12 +29,11 @@ let lastSentBounds = null;
 let quitting = false;
 let dragBase = null;
 let petReady = false; // true once the pet window has fired ready-to-show
+let cursorPollMs = 33; // active cursor polling interval; kept in sync with settings
 
-// Cursor polling is adaptive: ~30Hz while the cursor is moving (so gaze/hover feel
-// immediate) and ~7Hz when it is still (enough to notice the next movement). Nothing
-// is sent to the renderer unless the cursor or the window actually moved.
-const CURSOR_FAST_MS = 33;
-const CURSOR_IDLE_MS = 150;
+// Cursor polling is adaptive: the configured interval while the cursor is moving and a
+// slower interval when it is still (enough to notice the next movement). Nothing is
+// sent to the renderer unless the cursor or the window actually moved.
 
 // Fail fast when Electron cannot write to its userData directory. This happens
 // when the project was extracted into a Low-integrity folder (e.g. an AI-agent
@@ -214,6 +213,9 @@ function updateSettings(patch) {
   // Keep the pet recoverable: hiding the pet/tray or enabling stealth forces a
   // consistent combination of visible / showTray / passthrough (see the helper).
   patch = enforceVisibilityPatch(patch);
+  // Performance options: toggling 低占用模式 applies/restores the preset; editing an
+  // individual option re-derives lowPower so tray/sidebar stay in sync.
+  patch = applyPerformancePatch(patch, prev);
   // Passthrough needs a usable tray (it's the only way to recover from click-through
   // mode). If the tray can't be created, reject the passthrough change so the user is
   // never locked out.
@@ -223,6 +225,7 @@ function updateSettings(patch) {
     patch = p;
   }
   const next = store.save(patch);
+  cursorPollMs = next.cursorPollMs;
   if (next.zOrder !== prev.zOrder) applyZOrder(next.zOrder);
   if (next.scale !== prev.scale || next.position.x !== prev.position.x || next.position.y !== prev.position.y) applyGeometry(next);
   if (next.opacity !== prev.opacity) applyOpacity(next.opacity);
@@ -304,14 +307,17 @@ function sendCursor(force = false) {
 
 function startCursorLoop() {
   if (cursorTimer) return;
-  cursorTimer = setTimeout(cursorTick, CURSOR_FAST_MS);
+  cursorTimer = setTimeout(cursorTick, cursorPollMs);
 }
 
 function cursorTick() {
   cursorTimer = null;
   if (!petWin || petWin.isDestroyed()) return;
   sendCursor(false);
-  cursorTimer = setTimeout(cursorTick, Date.now() < movingUntil ? CURSOR_FAST_MS : CURSOR_IDLE_MS);
+  // Idle polling is slower (but never slower than ~150ms) so a still cursor costs
+  // almost nothing while the first movement is still noticed quickly.
+  const idleMs = Math.max(150, cursorPollMs * 3);
+  cursorTimer = setTimeout(cursorTick, Date.now() < movingUntil ? cursorPollMs : idleMs);
 }
 
 function stopCursorLoop() {
@@ -496,6 +502,7 @@ function registerIpc() {
   ipcMain.handle('settings:update', (_e, patch) => updateSettings(patch));
   ipcMain.handle('settings:reset', () => {
     const next = store.reset();
+    cursorPollMs = next.cursorPollMs;
     applyZOrder(next.zOrder); applyGeometry(next); applyAutostart(next.autostart); applyTray();
     applyOpacity(next.opacity); applyVisible(next.visible); applyPassthrough(next.passthrough);
     if (tray && !tray.isDestroyed()) tray.setContextMenu(buildTrayMenu());
@@ -622,6 +629,7 @@ function stopSettingsDrag() { if (settingsDragTimer) { clearInterval(settingsDra
 app.whenReady().then(() => {
   serveApp(APP_ROOT);
   registerIpc();
+  cursorPollMs = store.load().cursorPollMs;
   // A saved "hidden" state must not load the renderer at all: the pet window is
   // only created when it should actually be shown.
   if (store.load().visible) createPetWindow();

@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert';
 import { computeBounds, capturePosition, BASE_WIDTH, BASE_HEIGHT } from '../src/main/layout.cjs';
 import { normalize } from '../src/main/settings-store.cjs';
-import { enforceVisibilityPatch } from '../src/shared/settings.cjs';
+import { enforceVisibilityPatch, applyPerformancePatch, LOW_POWER_PRESET, NORMAL_PRESET } from '../src/shared/settings.cjs';
 
 const WA = { x: 0, y: 0, width: 1920, height: 1040 };
 
@@ -94,4 +94,55 @@ test('visibility rules: stealth forces the tray on', () => {
   const s = normalize({ showTray: true, visible: true, passthrough: true });
   assert.strictEqual(s.passthrough, true);
   assert.strictEqual(s.showTray, true);
+});
+
+test('performance: legacy lowPower config maps to the low-power preset', () => {
+  const s = normalize({ lowPower: true });
+  assert.strictEqual(s.lowPower, true);
+  assert.strictEqual(s.textureSize, '1024');
+  assert.strictEqual(s.idleFps, 15);
+  assert.strictEqual(s.activeFps, 30);
+  assert.strictEqual(s.cursorPollMs, 66);
+  const n = normalize({});
+  assert.strictEqual(n.lowPower, false);
+  assert.strictEqual(n.textureSize, 'full');
+  assert.strictEqual(n.idleFps, 60);
+  assert.strictEqual(n.activeFps, 60);
+  assert.strictEqual(n.cursorPollMs, 33);
+});
+
+test('performance: lowPower is derived from the four options', () => {
+  const notPreset = normalize({ lowPower: true, textureSize: '2048', idleFps: 60, activeFps: 60, cursorPollMs: 33 });
+  assert.strictEqual(notPreset.lowPower, false);
+  const preset = normalize({ ...LOW_POWER_PRESET });
+  assert.strictEqual(preset.lowPower, true);
+  const invalid = normalize({ textureSize: '512', idleFps: 17, activeFps: 45, cursorPollMs: 20 });
+  assert.strictEqual(invalid.textureSize, 'full');
+  assert.strictEqual(invalid.idleFps, 60);
+  assert.strictEqual(invalid.activeFps, 60);
+  assert.strictEqual(invalid.cursorPollMs, 33);
+});
+
+test('performance: toggling lowPower applies/restores the presets', () => {
+  const on = applyPerformancePatch({ lowPower: true }, { lowPower: false, ...NORMAL_PRESET });
+  assert.strictEqual(on.lowPower, true);
+  assert.strictEqual(on.textureSize, '1024');
+  assert.strictEqual(on.idleFps, 15);
+  assert.strictEqual(on.activeFps, 30);
+  assert.strictEqual(on.cursorPollMs, 66);
+  const off = applyPerformancePatch({ lowPower: false }, { lowPower: true, ...LOW_POWER_PRESET });
+  assert.strictEqual(off.lowPower, false);
+  assert.strictEqual(off.textureSize, 'full');
+  assert.strictEqual(off.idleFps, 60);
+  assert.strictEqual(off.activeFps, 60);
+  assert.strictEqual(off.cursorPollMs, 33);
+});
+
+test('performance: editing one option re-derives lowPower', () => {
+  const custom = applyPerformancePatch({ idleFps: 20 }, { lowPower: true, ...LOW_POWER_PRESET });
+  assert.strictEqual(custom.lowPower, false);
+  assert.strictEqual(custom.idleFps, 20);
+  assert.strictEqual(custom.textureSize, undefined); // untouched fields stay untouched
+  const back = applyPerformancePatch({ idleFps: 15 }, { lowPower: false, textureSize: '1024', idleFps: 20, activeFps: 30, cursorPollMs: 66 });
+  assert.strictEqual(back.lowPower, true);
 });

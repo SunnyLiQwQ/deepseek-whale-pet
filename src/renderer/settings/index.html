@@ -148,6 +148,7 @@
       <nav id="nav" role="tablist" aria-label="设置分类">
         <button class="nav-item active" data-cat="window" role="tab" aria-selected="true">窗口行为</button>
         <button class="nav-item" data-cat="action" role="tab" aria-selected="false">动作反应</button>
+        <button class="nav-item" data-cat="perf" role="tab" aria-selected="false">性能优化</button>
         <button class="nav-item" data-cat="system" role="tab" aria-selected="false">系统设置</button>
         <button class="nav-item" data-cat="about" role="tab" aria-selected="false">关于</button>
       </nav>
@@ -252,6 +253,56 @@
           </div>
         </section>
 
+        <!-- ============================ 性能优化 ============================ -->
+        <section class="pane" data-cat="perf" hidden>
+          <h2 class="pane-title">性能优化</h2>
+          <div class="card">
+            <div class="row">
+              <div><div class="lab">低占用模式</div><div class="sub" id="lowpower-sub">一键开启：1024px 贴图、空闲 15fps、动作 30fps、光标 66ms</div></div>
+              <label class="toggle"><input type="checkbox" id="lowpower" /><span class="sl"></span></label>
+            </div>
+            <div class="row">
+              <div><div class="lab">贴图大小</div><div class="sub">越小越省内存；完整贴图最清晰</div></div>
+              <select id="textureSize">
+                <option value="full">完整（最清晰）</option>
+                <option value="2048">2048px（均衡）</option>
+                <option value="1024">1024px（最省内存）</option>
+              </select>
+            </div>
+            <div class="row">
+              <div><div class="lab">空闲帧率</div><div class="sub">光标静止且没有动作时的渲染帧率</div></div>
+              <select id="idleFps">
+                <option value="10">10 fps</option>
+                <option value="15">15 fps</option>
+                <option value="20">20 fps</option>
+                <option value="30">30 fps</option>
+                <option value="60">60 fps</option>
+              </select>
+            </div>
+            <div class="row">
+              <div><div class="lab">动作帧率</div><div class="sub">表情、动作和光标跟随时的最高帧率</div></div>
+              <select id="activeFps">
+                <option value="30">30 fps</option>
+                <option value="60">60 fps</option>
+              </select>
+            </div>
+            <div class="row">
+              <div><div class="lab">光标轮询</div><div class="sub">光标移动时的查询间隔；静止时自动放慢</div></div>
+              <select id="cursorPollMs">
+                <option value="16">16ms（60Hz）</option>
+                <option value="33">33ms（30Hz）</option>
+                <option value="66">66ms（15Hz）</option>
+                <option value="100">100ms（10Hz）</option>
+              </select>
+            </div>
+          </div>
+          <div class="card" style="margin-top: 12px;">
+            <div class="row" style="border-top: none;">
+              <div><div class="sub">单独修改任一选项后，低占用模式会根据是否仍为预设自动开启或关闭；侧栏电池与托盘菜单同步。</div></div>
+            </div>
+          </div>
+        </section>
+
         <!-- ============================ 系统设置 ============================ -->
         <section class="pane" data-cat="system" hidden>
           <h2 class="pane-title">系统设置</h2>
@@ -290,10 +341,6 @@
             <div class="row">
               <div><div class="lab">开机自启</div><div class="sub">登录 Windows 后自动启动桌宠</div></div>
               <label class="toggle"><input type="checkbox" id="autostart" /><span class="sl"></span></label>
-            </div>
-            <div class="row">
-              <div><div class="lab">低占用模式</div><div class="sub">缩小贴图（≤1024px）+ 空闲 15fps，减少内存与 CPU 占用（切换时短暂重新加载模型）</div></div>
-              <label class="toggle"><input type="checkbox" id="lowpower" /><span class="sl"></span></label>
             </div>
             <div class="row">
               <div><div class="lab">隐身模式</div><div class="sub" id="passthrough-sub">桌宠只显示、不响应任何鼠标操作，只跟随光标</div></div>

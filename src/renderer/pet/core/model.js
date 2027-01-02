@@ -37,11 +37,10 @@ function lerpView(z) {
 // the character can move without hitting the window edge.
 const FIT = 0.82;
 
-// Frame caps in 低占用模式. 15fps is plenty for the slow resting sway; motions,
-// expressions and gaze changes still wake the ticker, capped at 30fps so a low-power
-// pet never drops frames the user is actively watching at full speed.
-const LOW_POWER_IDLE_FPS = 15;
-const LOW_POWER_ACTIVE_FPS = 30;
+// Default frame caps (normal preset). The 性能优化 settings can lower these; the
+// low-power preset uses 15fps idle / 30fps active.
+const DEFAULT_IDLE_FPS = 60;
+const DEFAULT_ACTIVE_FPS = 60;
 
 export class PetModel {
   constructor({ canvas, modelUrl }) {
@@ -64,13 +63,14 @@ export class PetModel {
     this.lockDefaultExpression = false;
     // Render throttling. The model (with physics) technically animates every frame,
     // but when the cursor is still and no motion/expression is playing, only the slow
-    // physics sway changes. We track "activity" and, in 低占用模式, cap the ticker at
-    // 30fps while active and 15fps while idle; normal mode runs unthrottled.
+    // physics sway changes. We track "activity" and cap the ticker at the configured
+    // idle/active frame rates (see setFrameRates).
     this._active = true;
     this._lastActivity = 0;
     this._idleTimer = null;
     this._lastFocus = { x: Infinity, y: Infinity };
-    this._lowPower = false;
+    this._idleFps = DEFAULT_IDLE_FPS;
+    this._activeFps = DEFAULT_ACTIVE_FPS;
   }
 
   async init() {
@@ -504,7 +504,7 @@ export class PetModel {
       this._active = true;
       this._applyActive();
     }
-    if (this._lowPower && !this._idleTimer) {
+    if (!this._idleTimer) {
       this._idleTimer = setTimeout(() => this._settleCheck(), 1000);
     }
   }
@@ -512,23 +512,19 @@ export class PetModel {
   _applyActive() {
     const t = this.app && this.app.ticker;
     if (!t) return;
-    if (!this._lowPower) t.maxFPS = 0;
-    else t.maxFPS = this._active ? LOW_POWER_ACTIVE_FPS : LOW_POWER_IDLE_FPS;
+    t.maxFPS = this._active ? this._activeFps : this._idleFps;
   }
 
   /**
-   * Turn 低占用模式 on/off. When on, the ticker is capped at 30fps while active and 15fps
-   * while idle (see _settleCheck); when off, the renderer runs at full speed. The texture
-   * switch itself is done separately by reloading the model (see reload()).
+   * Apply the configured frame caps (性能优化). The ticker runs at activeFps while a
+   * motion/expression/gaze change is being handled and at idleFps once settled.
+   * The texture switch is separate (see reload()).
    */
-  setLowPower(v) {
-    const low = !!v;
-    if (low === this._lowPower) return;
-    this._lowPower = low;
-    if (!low) {
-      if (this._idleTimer) { clearTimeout(this._idleTimer); this._idleTimer = null; }
-      this._active = true;
-    }
+  setFrameRates(idleFps, activeFps) {
+    const idle = Number(idleFps);
+    const active = Number(activeFps);
+    if (Number.isFinite(idle) && idle > 0) this._idleFps = idle;
+    if (Number.isFinite(active) && active > 0) this._activeFps = active;
     this._applyActive();
   }
 
@@ -554,8 +550,13 @@ export class PetModel {
   /** External "something changed" signal (e.g. the click squash in the behavior layer). */
   wake() { this._wake(); }
 
-  /** True while the low-power idle throttle is active (slow refresh, slow shape updates). */
-  isIdleThrottled() { return this._lowPower && !this._active; }
+  /** How long the renderer may wait between window-shape refreshes. */
+  shapeRefreshDelay() {
+    if (this._active) return 50;
+    if (this._idleFps <= 20) return 200;
+    if (this._idleFps <= 30) return 100;
+    return 50;
+  }
 
   destroy() {
     this._ro?.disconnect();

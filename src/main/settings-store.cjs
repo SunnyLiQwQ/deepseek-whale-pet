@@ -1,7 +1,11 @@
 // Persistent settings: loads/validates settings.json from userData directory.
 const fs = require('node:fs');
 const path = require('node:path');
-const { DEFAULT_SETTINGS, IDLE_ACTIONS, CLICK_EXPRESSIONS, THEME_IDS, SIDEBAR_POSITIONS, normalizeVisibility } = require('../shared/settings.cjs');
+const {
+  DEFAULT_SETTINGS, IDLE_ACTIONS, CLICK_EXPRESSIONS, THEME_IDS, SIDEBAR_POSITIONS,
+  TEXTURE_SIZES, IDLE_FPS_OPTIONS, ACTIVE_FPS_OPTIONS, CURSOR_POLL_OPTIONS,
+  normalizeVisibility, normalizePerformance
+} = require('../shared/settings.cjs');
 
 const clone = (v) => JSON.parse(JSON.stringify(v));
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -49,6 +53,7 @@ function normalize(input) {
   const validClickIds = CLICK_EXPRESSIONS.map((a) => a.id);
   if (!Array.isArray(s.clickExpressions)) s.clickExpressions = validClickIds.slice();
   else s.clickExpressions = s.clickExpressions.filter((id) => validClickIds.includes(id));
+  normalizePerformance(s, input);
   // Keep the pet recoverable even if settings.json was edited by hand or came from
   // an older version (hidden pet without tray, stealth without tray, ...).
   return normalizeVisibility(s);
@@ -96,6 +101,22 @@ function validateConfigValue(key, value) {
   }
   if (BOOLEAN_KEYS.includes(key)) {
     if (typeof value !== 'boolean') return { ok: false, reason: '应为布尔值（true / false）' };
+    return { ok: true, value };
+  }
+  if (key === 'textureSize') {
+    if (!TEXTURE_SIZES.includes(value)) return { ok: false, reason: '应为 full / 2048 / 1024' };
+    return { ok: true, value };
+  }
+  if (key === 'idleFps') {
+    if (!IDLE_FPS_OPTIONS.includes(value)) return { ok: false, reason: `应为 ${IDLE_FPS_OPTIONS.join(' / ')}` };
+    return { ok: true, value };
+  }
+  if (key === 'activeFps') {
+    if (!ACTIVE_FPS_OPTIONS.includes(value)) return { ok: false, reason: `应为 ${ACTIVE_FPS_OPTIONS.join(' / ')}` };
+    return { ok: true, value };
+  }
+  if (key === 'cursorPollMs') {
+    if (!CURSOR_POLL_OPTIONS.includes(value)) return { ok: false, reason: `应为 ${CURSOR_POLL_OPTIONS.join(' / ')}` };
     return { ok: true, value };
   }
   if (key === 'theme') {

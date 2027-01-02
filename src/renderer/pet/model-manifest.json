@@ -2,6 +2,11 @@
 	"name": "大肥鱼 (DeepSeek-chan)",
 	"modelFile": "大肥鱼.model3.json",
 	"modelFileLow": "大肥鱼.model3.low.json",
+	"modelFiles": {
+		"1024": "大肥鱼.model3.low.json",
+		"2048": "大肥鱼.model3.low2048.json",
+		"full": "大肥鱼.model3.json"
+	},
 	"expressions": [
 		{
 			"id": "体型1",
