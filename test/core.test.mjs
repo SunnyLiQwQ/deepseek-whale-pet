@@ -373,9 +373,10 @@ test('performance: master switch off preserves the preset and restores it on re-
   assert.strictEqual(lowOn.lowPower, true);
   assert.deepStrictEqual(effectivePerformance(lowOn), LOW_POWER_PRESET);
   // Keys sent together with the off switch are ignored, so the preset is preserved.
-  const mixed = applyPerformancePatch({ perfEnabled: false, perfMode: 'performance', textureSize: 'full', idleFps: 60 }, customPrev);
+  const mixed = applyPerformancePatch({ perfEnabled: false, perfMode: 'performance', textureSize: 'full', idleFps: 60, customPreset: { textureSize: '1024', idleFps: 15, activeFps: 30, cursorPollMs: 66 } }, customPrev);
   assert.strictEqual(mixed.perfMode, undefined);
   assert.strictEqual(mixed.textureSize, undefined);
+  assert.strictEqual(mixed.customPreset, undefined);
   assert.strictEqual(mixed.perfEnabled, false);
   assert.deepStrictEqual(effectivePerformance({ perfEnabled: true, perfMode: 'performance', ...LOW_POWER_PRESET }), NORMAL_PRESET);
   assert.deepStrictEqual(effectivePerformance({ perfEnabled: true, perfMode: 'lowPower', ...NORMAL_PRESET }), LOW_POWER_PRESET);

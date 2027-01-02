@@ -62,7 +62,7 @@ deepseek-whale-pet/
 │  │  ├─ pet/      桌宠渲染层（core/model.js、behaviors、ui、main.js）
 │  │  └─ settings/ 设置窗口（左侧分类导航）
 │  └─ shared/      默认设置、主题、文案
-├─ scripts/        prepare-model / build / check / patch-electron-icon
+├─ scripts/        prepare-model / build / check / ensure-electron / patch-electron-icon
 ├─ resources/vendor/ Live2D Cubism Core
 ├─ docs/licenses/  模型许可与署名
 └─ test/           单元测试

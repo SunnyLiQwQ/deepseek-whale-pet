@@ -434,6 +434,7 @@ function applyPerformancePatch(patch, prev) {
     // sent together with the switch so the saved preset cannot be overwritten.
     delete p.perfMode;
     for (const k of PERF_KEYS) delete p[k];
+    delete p.customPreset;
     p.perfEnabled = false;
     p.lowPower = false;
     return p;
