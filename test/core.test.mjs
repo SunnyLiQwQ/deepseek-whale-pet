@@ -174,6 +174,12 @@ test('performance: editing one option re-derives lowPower', () => {
   assert.strictEqual(back.lowPower, true);
 });
 
+test('performance: turning lowPower on enables the master switch', () => {
+  const patch = applyPerformancePatch({ lowPower: true }, { perfEnabled: false, lowPower: true, ...LOW_POWER_PRESET });
+  assert.strictEqual(patch.perfEnabled, true);
+  assert.strictEqual(patch.lowPower, true);
+});
+
 test('performance: master switch off uses the normal preset at runtime', () => {
   const off = effectivePerformance({ perfEnabled: false, ...LOW_POWER_PRESET });
   assert.deepStrictEqual(off, NORMAL_PRESET);

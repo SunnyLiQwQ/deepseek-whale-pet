@@ -332,8 +332,11 @@ function effectivePerformance(s) {
 function applyPerformancePatch(patch, prev) {
   const p = { ...(patch || {}) };
   const prevLow = !!(prev && prev.lowPower);
-  if (p.lowPower === true && !prevLow) {
-    Object.assign(p, LOW_POWER_PRESET, { lowPower: true, perfEnabled: true });
+  if (p.lowPower === true) {
+    // Turning the preset on always enables the master switch, even if lowPower was
+    // already stored as true while 开启性能优化 was off.
+    if (!prevLow) Object.assign(p, LOW_POWER_PRESET, { lowPower: true, perfEnabled: true });
+    else p.perfEnabled = true;
     return p;
   }
   if (p.lowPower === false && prevLow) {

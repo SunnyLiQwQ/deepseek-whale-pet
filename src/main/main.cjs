@@ -246,6 +246,9 @@ function updateSettings(patch) {
 // renderer (so the pet can still watch the cursor) while clicks pass through.
 function applyPassthrough(enabled) {
   if (!petWin || petWin.isDestroyed()) return;
+  // Stealth requires a usable tray (the only way back to normal clicks). Never enter
+  // click-through mode when the tray could not be created.
+  if (enabled && !traySupported) return;
   try {
     petWin.setIgnoreMouseEvents(!!enabled, { forward: true });
     // toggling ignore-mouse can disturb the window's z-order (especially "bottom").
@@ -637,6 +640,9 @@ app.whenReady().then(() => {
   // Probe whether the tray can be created at all (for the 隐身模式 gate), even when
   // "显示托盘图标" is off; release the probe tray afterwards if it isn't wanted.
   if (!tray && createTray()) destroyTray();
+  // A saved stealth state is invalid when no tray exists: without one the pet would
+  // be click-through and could never be recovered. Turn stealth off in that case.
+  if (!traySupported && store.load().passthrough) updateSettings({ passthrough: false });
   applyAutostart(store.load().autostart);
 });
 
