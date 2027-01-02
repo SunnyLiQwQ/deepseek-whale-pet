@@ -5,7 +5,7 @@ import { pickReaction } from './behaviors/reactions.js';
 import { Sidebar } from './ui/sidebar.js';
 import { Bubble } from './ui/bubble.js';
 import manifest from './model-manifest.json';
-import { effectivePerformance } from '../../shared/settings.cjs';
+import { effectivePerformance, bodyClothesFor } from '../../shared/settings.cjs';
 
 const canvas = document.getElementById('stage');
 const root = document.getElementById('app');
@@ -68,7 +68,6 @@ function applyTheme(themeId, themes) {
 // clicks pass through naturally. We no longer toggle setIgnoreMouseEvents — that was
 // the source of the "can't drag / sidebar unresponsive" bugs.
 
-let lastShapeKey = '';
 let lastShapeRects = null;
 let shapeTimer = null;
 
@@ -103,9 +102,9 @@ function updateShape() {
   // Only push if we actually have rects; otherwise keep the window's default full shape.
   if (!rects.length) return;
   // Skip no-op pushes so the periodic refresh below doesn't churn SetWindowRgn.
-  const key = JSON.stringify(rects);
-  if (key === lastShapeKey || shapeRectsClose(rects, lastShapeRects)) return;
-  lastShapeKey = key;
+  // (shapeRectsClose already covers exact equality within its 1px tolerance; this
+  // avoids allocating a JSON string on every refresh.)
+  if (shapeRectsClose(rects, lastShapeRects)) return;
   lastShapeRects = rects;
   window.pet.setShape(rects);
 }
@@ -167,6 +166,8 @@ async function bootstrap() {
   const perf = effectivePerformance(settings);
   model.modelUrl = modelUrlFor(perf.textureSize);
   model.setFrameRates(perf.idleFps, perf.activeFps);
+  model.setBodyClothes(bodyClothesFor(settings.bodySize));
+  model.setShowTail(settings.showTail);
 
   window.pet.onSettings((s) => {
     const prev = settings;
@@ -177,6 +178,12 @@ async function bootstrap() {
     applyTheme(settings.theme, themes);
     behavior.applySettings(s);
     sidebar.applySettings(s);
+    if (s.bodySize !== undefined && s.bodySize !== (prev ? prev.bodySize : undefined)) {
+      model.setBodyClothes(bodyClothesFor(s.bodySize));
+    }
+    if (s.showTail !== undefined && s.showTail !== (prev ? prev.showTail : undefined)) {
+      model.setShowTail(s.showTail);
+    }
     if (s.viewZoom !== undefined && s.viewZoom !== prevViewZoom) {
       model.setViewZoom(s.viewZoom);
     }

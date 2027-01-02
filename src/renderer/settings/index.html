@@ -222,6 +222,15 @@
         <section class="pane" data-cat="action" hidden>
           <h2 class="pane-title">动作反应</h2>
           <div class="card">
+            <div class="zblock">
+              <div class="lab">桌宠体型</div>
+              <div class="sub">选择桌宠的体型大小</div>
+              <div class="zgrid" id="bodySize">
+                <div class="zcard" data-size="big"><div class="lab">大肥鱼</div><div class="desc">默认体型</div></div>
+                <div class="zcard" data-size="small"><div class="lab">小肥鱼</div><div class="desc">更小一圈</div></div>
+                <div class="zcard" data-size="mini"><div class="lab">迷你肥鱼</div><div class="desc">最小体型</div></div>
+              </div>
+            </div>
             <div class="row">
               <div><div class="lab">光标跟随</div><div class="sub">眼睛和身体跟随光标</div></div>
               <label class="toggle"><input type="checkbox" id="look" /><span class="sl"></span></label>
@@ -253,6 +262,10 @@
               <div><div class="lab">反应强度</div><div class="sub">点击反应的幅度</div></div>
               <input type="range" id="react" min="0" max="1" step="0.05" />
               <span class="val" id="react-val">70%</span>
+            </div>
+            <div class="row">
+              <div><div class="lab">显示尾巴</div><div class="sub">打开后显示桌宠的尾巴，关闭则隐藏</div></div>
+              <label class="toggle"><input type="checkbox" id="showTail" /><span class="sl"></span></label>
             </div>
           </div>
         </section>
@@ -358,7 +371,7 @@
         <section class="pane" data-cat="about" hidden>
           <h2 class="pane-title">关于</h2>
           <div class="card about-hero">
-            <div class="about-name">Deepseek Whale Pet <span class="version-badge" id="about-version">v0.5.0</span></div>
+            <div class="about-name">Deepseek Whale Pet <span class="version-badge" id="about-version">v0.5.1</span></div>
             <div class="about-desc">一个基于 Electron + PixiJS + Live2D Cubism 的 Windows 桌面宠物。</div>
           </div>
           <div class="card">

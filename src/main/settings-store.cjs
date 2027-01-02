@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const {
   DEFAULT_SETTINGS, IDLE_ACTIONS, CLICK_EXPRESSIONS, THEME_IDS, SIDEBAR_POSITIONS,
+  BODY_SIZE_IDS,
   TEXTURE_SIZES, IDLE_FPS_OPTIONS, ACTIVE_FPS_OPTIONS, CURSOR_POLL_OPTIONS, PERF_MODES,
   normalizeVisibility, normalizePerformance
 } = require('../shared/settings.cjs');
@@ -53,6 +54,10 @@ function normalize(input) {
   const validClickIds = CLICK_EXPRESSIONS.map((a) => a.id);
   if (!Array.isArray(s.clickExpressions)) s.clickExpressions = validClickIds.slice();
   else s.clickExpressions = s.clickExpressions.filter((id) => validClickIds.includes(id));
+  // bodySize: one of the three 体型 ids; unknown values fall back to the large body.
+  if (typeof s.bodySize !== 'string' || !BODY_SIZE_IDS.includes(s.bodySize)) s.bodySize = 'big';
+  // showTail: boolean switch for the tail (Clothes5 = 1 shows it).
+  if (typeof s.showTail !== 'boolean') s.showTail = false;
   normalizePerformance(s, input);
   // Keep the pet recoverable even if settings.json was edited by hand or came from
   // an older version (hidden pet without tray, stealth without tray, ...).
@@ -78,7 +83,7 @@ const NUMERIC_RANGES = {
 
 const BOOLEAN_KEYS = [
   'visible', 'locked', 'lookAtCursor', 'idleMoves', 'sidebarOnHover',
-  'bubbles', 'showTray', 'rightClickSettings', 'passthrough', 'autostart', 'lowPower', 'perfEnabled'
+  'bubbles', 'showTray', 'rightClickSettings', 'passthrough', 'autostart', 'lowPower', 'perfEnabled', 'showTail'
 ];
 
 function validateConfigValue(key, value) {
@@ -138,6 +143,10 @@ function validateConfigValue(key, value) {
   }
   if (key === 'sidebarPosition') {
     if (typeof value !== 'string' || !SIDEBAR_POSITIONS.includes(value)) return { ok: false, reason: '应为 right / left / top / bottom' };
+    return { ok: true, value };
+  }
+  if (key === 'bodySize') {
+    if (typeof value !== 'string' || !BODY_SIZE_IDS.includes(value)) return { ok: false, reason: '应为 big / small / mini' };
     return { ok: true, value };
   }
   if (key === 'idleActions' || key === 'clickExpressions') {

@@ -41,6 +41,7 @@ const toggles = [
   ['look', 'lookAtCursor'],
   ['idle', 'idleMoves'],
   ['bubbles', 'bubbles'],
+  ['showTail', 'showTail'],
   ['tray', 'showTray'],
   ['autostart', 'autostart'],
   ['perfEnabled', 'perfEnabled']
@@ -218,6 +219,9 @@ function render() {
   document.querySelectorAll('#zorder .zcard').forEach((c) => {
     c.classList.toggle('sel', Number(c.dataset.z) === settings.zOrder);
   });
+  document.querySelectorAll('#bodySize .zcard').forEach((c) => {
+    c.classList.toggle('sel', c.dataset.size === settings.bodySize);
+  });
 }
 
 async function update(patch) {
@@ -293,6 +297,9 @@ function bind() {
   });
   document.querySelectorAll('#zorder .zcard').forEach((c) => {
     c.addEventListener('click', () => update({ zOrder: Number(c.dataset.z) }));
+  });
+  document.querySelectorAll('#bodySize .zcard').forEach((c) => {
+    c.addEventListener('click', () => update({ bodySize: c.dataset.size }));
   });
   $('btn-reset-pos').addEventListener('click', () => {
     window.settingsApi.resetPosition();

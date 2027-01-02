@@ -71,6 +71,14 @@ export class PetModel {
     this._lastFocus = { x: Infinity, y: Infinity };
     this._idleFps = DEFAULT_IDLE_FPS;
     this._activeFps = DEFAULT_ACTIVE_FPS;
+    // Viewport culling of off-screen drawables (see _installDrawableCulling).
+    this.cullOffscreen = true;
+    this._cullReady = false;
+    this._cullFlags = null;
+    // 体型 (body size): Clothes2 parameter target value (see setBodyClothes).
+    this._bodyClothesValue = 0;
+    // 显示尾巴 (show tail): Clothes5 = 1 shows the tail, 0 hides it (see setShowTail).
+    this._showTail = false;
   }
 
   async init() {
@@ -140,16 +148,44 @@ export class PetModel {
     // nudges the body a little, so the character reads as "only eyes move". We drive the
     // torso/shoulder angle parameters from the (already-interpolated) focus controller
     // value every frame, so the body leans gently in the direction the character looks.
+    // Resolve the parameter indices once: addParameterValueById scans the whole parameter
+    // list by string on every call, which is wasteful inside the per-frame update.
+    const core = internal.coreModel;
+    const swayIndex = {
+      bodyX: core.getParameterIndex('ParamBodyAngleX'),
+      bodyY: core.getParameterIndex('ParamBodyAngleY'),
+      bodyZ: core.getParameterIndex('ParamBodyAngleZ'),
+      angleX: core.getParameterIndex('ParamAngleX'),
+      angleY: core.getParameterIndex('ParamAngleY')
+    };
+    // 体型 (body size) parameter. Its index is cached here and its value is written
+    // every frame below (see setBodyClothes). No motion or click expression touches
+    // Clothes2, so this value cannot be overwritten by other model activity.
+    const bodyClothesIndex = core.getParameterIndex('Clothes2');
+    // 显示尾巴 parameter (Clothes5 = 1 shows the tail, 0 hides it). Same per-frame
+    // approach as 体型; no motion or click expression drives Clothes5, so the toggle
+    // stays in control.
+    const tailClothesIndex = core.getParameterIndex('Clothes5');
     internal.on('beforeModelUpdate', () => {
-      const core = internal.coreModel;
       const x = internal.focusController.x; // interpolated, in [-1, 1]
       const y = internal.focusController.y;
       const sway = 6;                       // degrees of torso lean at full gaze
-      core.addParameterValueById('ParamBodyAngleX', x * sway, 1);
-      core.addParameterValueById('ParamBodyAngleY', y * sway * 0.6, 1);
-      core.addParameterValueById('ParamBodyAngleZ', x * sway * 0.3, 1);
-      core.addParameterValueById('ParamAngleX', x * sway * 0.4, 1);
-      core.addParameterValueById('ParamAngleY', y * sway * 0.4, 1);
+      // Adding zero is a no-op; skip the whole block when the gaze is already neutral.
+      if (Math.abs(x) > 0.0001 || Math.abs(y) > 0.0001) {
+        core.addParameterValueByIndex(swayIndex.bodyX, x * sway, 1);
+        core.addParameterValueByIndex(swayIndex.bodyY, y * sway * 0.6, 1);
+        core.addParameterValueByIndex(swayIndex.bodyZ, x * sway * 0.3, 1);
+        core.addParameterValueByIndex(swayIndex.angleX, x * sway * 0.4, 1);
+        core.addParameterValueByIndex(swayIndex.angleY, y * sway * 0.4, 1);
+      }
+      // Keep the 体型 selection applied every frame (it is a persistent state).
+      if (bodyClothesIndex >= 0) {
+        core.setParameterValueByIndex(bodyClothesIndex, this._bodyClothesValue, 1);
+      }
+      // Keep the 显示尾巴 toggle applied every frame (Clothes5 = 1 shows the tail).
+      if (tailClothesIndex >= 0) {
+        core.setParameterValueByIndex(tailClothesIndex, this._showTail ? 1 : 0, 1);
+      }
     });
 
     // The model's default state has a visible "ahoge" (ArtMesh3, a tuft of hair that
@@ -157,6 +193,9 @@ export class PetModel {
     // reads as a modeling error, so we force that drawable's opacity to 0 every frame
     // (after coreModel.update recomputes opacities, before it is drawn).
     this._hideDrawables(model, ['ArtMesh3']);
+    // Skip uploading/drawing drawables that are entirely outside the window (legs,
+    // feet, outer twin-tails in half-body view). See the method for details.
+    this._installDrawableCulling(model);
     return model;
   }
 
@@ -215,6 +254,9 @@ export class PetModel {
     this.ready = false;
     this.hitMask = null;
     this._lastFocus = { x: Infinity, y: Infinity };
+    // Culling is re-armed by fit() once the replacement model has a valid transform;
+    // until then the replacement's cull flags stay cleared (nothing culled).
+    this._cullReady = false;
     let model;
     try {
       // Build the replacement while the old model stays on stage, so the canvas is
@@ -284,6 +326,83 @@ export class PetModel {
   }
 
   /**
+   * Skip drawing drawables whose screen-space bounds fall entirely outside the window.
+   *
+   * The moc3 canvas is 3749x7697 but the window only shows a small crop (head/chest in
+   * half-body view), so a large part of the body — legs, feet, the outer twin-tails — is
+   * off-screen yet still uploaded and drawn every frame. Each off-screen *clipped*
+   * drawable additionally triggers a full clip-mask render pass (bind FBO + clear +
+   * redraw mask meshes) because we run in high-precision mask mode. That is pure waste.
+   *
+   * We cull by patching the per-drawable visibility query the renderer already checks
+   * (CoreModel#getDrawableDynamicFlagIsVisible), so the existing draw loop skips the
+   * off-screen drawable — including its mask pass. The cull flags are recomputed once
+   * per frame immediately after the Cubism Core update, when the deformed vertex
+   * positions are final; the transform is read from this live model instance (set by
+   * fit()) so it stays correct across texture-reload swaps. Clip-mask *layout* is
+   * computed separately from raw vertices and does not consult the visibility flag, so
+   * it is unaffected.
+   */
+  _installDrawableCulling(model) {
+    const internal = model.internalModel;
+    const core = internal.coreModel;
+    const raw = core.getModel();
+    const opacities = raw.drawables.opacities;
+    const positions = raw.drawables.vertexPositions;
+    const count = opacities.length;
+    const flags = new Uint8Array(count);
+    this._cullFlags = flags;
+
+    const ppu = internal.pixelsPerUnit;
+    const halfW = internal.originalWidth / 2;
+    const halfH = internal.originalHeight / 2;
+
+    const origUpdate = core.update.bind(core);
+    const origVisible = core.getDrawableDynamicFlagIsVisible.bind(core);
+    const app = this.app;
+    const self = this;
+
+    core.update = () => {
+      origUpdate();
+      if (!self._cullReady || !self.cullOffscreen) { flags.fill(0); return; }
+      // screen = (pos - PIVOT*s) + (v*ppu + half)*s   (matches toShapeRects)
+      const s = model.scale.x;
+      const ox = model.x - PIVOT.x * s;
+      const oy = model.y - PIVOT.y * s;
+      const baseX = ox + halfW * s;
+      const baseY = oy + halfH * s;
+      const kx = ppu * s;
+      const ky = -ppu * s;
+      const W = app.screen.width;
+      const H = app.screen.height;
+      // Small slack beyond the viewport so an antialiased edge or a one-frame
+      // transform mismatch never culls a drawable that is still (barely) visible.
+      const MARGIN = 16;
+      const l0 = -MARGIN, t0 = -MARGIN, r1 = W + MARGIN, b1 = H + MARGIN;
+      for (let i = 0; i < count; i++) {
+        if (opacities[i] <= 0) { flags[i] = 0; continue; }
+        const v = positions[i];
+        if (!v || v.length < 2) { flags[i] = 0; continue; }
+        let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+        for (let j = 0; j < v.length; j += 2) {
+          const x = baseX + v[j] * kx;
+          const y = baseY + v[j + 1] * ky;
+          if (x < left) left = x;
+          if (x > right) right = x;
+          if (y < top) top = y;
+          if (y > bottom) bottom = y;
+        }
+        flags[i] = (right < l0 || left > r1 || bottom < t0 || top > b1) ? 1 : 0;
+      }
+    };
+
+    core.getDrawableDynamicFlagIsVisible = (i) => {
+      if (!origVisible(i)) return false;
+      return !flags[i];
+    };
+  }
+
+  /**
    * Fit the visible region (head/shoulders) into the window, centered.
    * All coordinates here are CSS pixels (Pixi resolution is 1).
    */
@@ -306,6 +425,8 @@ export class PetModel {
     this.model.y = modelY;
     this._scale = s;
     this._position = { x: modelX, y: modelY };
+    // The transform is now valid: off-screen drawable culling can start.
+    this._cullReady = true;
     this._wake();
   }
 
@@ -325,6 +446,29 @@ export class PetModel {
       this._scheduleMaskRebuild();
       this._wake();
     }
+  }
+
+  /**
+   * Set the 体型 (body size) by writing the Clothes2 parameter value directly
+   * (0 = 大肥鱼/default, 0.4 = 小肥鱼, 1 = 迷你肥鱼). This is a persistent state:
+   * the value is re-applied every frame in beforeModelUpdate and is independent of
+   * the transient click expressions and motions (none of which touch Clothes2).
+   * Safe to call before the model finishes loading.
+   */
+  setBodyClothes(value) {
+    const n = Number(value);
+    this._bodyClothesValue = Number.isFinite(n) ? n : 0;
+    if (this.model) this._wake();
+  }
+
+  /**
+   * Show or hide the tail (Clothes5 = 1 shows it, 0 hides it). Persistent state:
+   * re-applied every frame in beforeModelUpdate, independent of click expressions
+   * and motions. Safe to call before the model finishes loading.
+   */
+  setShowTail(on) {
+    this._showTail = !!on;
+    if (this.model) this._wake();
   }
 
   /** Convert a window-pixel coordinate into model-local (canvas) coordinates. */
@@ -395,33 +539,51 @@ export class PetModel {
     const internal = model.internalModel;
     const core = internal && internal.coreModel;
     if (!core) return [];
-    let count = 0;
-    let opacities = null;
+    let drawables = null;
     try {
       const raw = core.getModel();
-      if (raw && raw.drawables && raw.drawables.opacities) {
-        count = raw.drawables.ids ? raw.drawables.ids.length : raw.drawables.opacities.length;
-        opacities = raw.drawables.opacities;
-      }
+      if (raw && raw.drawables && raw.drawables.opacities) drawables = raw.drawables;
     } catch {
-      count = 0;
+      drawables = null;
     }
-    if (!count) return [];
+    if (!drawables) return [];
+    const opacities = drawables.opacities;
+    const positions = drawables.vertexPositions;
+    const count = opacities ? opacities.length : 0;
+    if (!count || !positions) return [];
     const W = this.app.screen.width;
     const H = this.app.screen.height;
     const s = this._scale;
     // screen = position + (local - PIVOT) * scale  =>  screen = (pos - PIVOT*s) + local*s
     const ox = this._position.x - PIVOT.x * s;
     const oy = this._position.y - PIVOT.y * s;
-    const b = { x: 0, y: 0, width: 0, height: 0 };
+    // Same transform as InternalModel.getDrawableVertices, folded into screen space:
+    // localX = vx * pixelsPerUnit + originalWidth/2, localY = -vy * pixelsPerUnit + originalHeight/2
+    // Read the raw vertex arrays directly instead of calling getDrawableBounds() for every
+    // drawable (that path allocates a sliced array per drawable on every shape refresh).
+    const ppu = internal.pixelsPerUnit;
+    const baseX = ox + (internal.originalWidth / 2) * s;
+    const baseY = oy + (internal.originalHeight / 2) * s;
+    const kx = ppu * s;
+    const ky = -ppu * s;
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
     for (let i = 0; i < count; i++) {
       if (opacities && opacities[i] <= 0) continue; // hidden drawable (e.g. forced-off ahoge)
-      internal.getDrawableBounds(i, b);
-      const x0 = Math.max(0, ox + b.x * s);
-      const y0 = Math.max(0, oy + b.y * s);
-      const x1 = Math.min(W, ox + (b.x + b.width) * s);
-      const y1 = Math.min(H, oy + (b.y + b.height) * s);
+      const v = positions[i];
+      if (!v || v.length < 2) continue;
+      let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+      for (let j = 0; j < v.length; j += 2) {
+        const x = baseX + v[j] * kx;
+        const y = baseY + v[j + 1] * ky;
+        if (x < left) left = x;
+        if (x > right) right = x;
+        if (y < top) top = y;
+        if (y > bottom) bottom = y;
+      }
+      const x0 = Math.max(0, left);
+      const y0 = Math.max(0, top);
+      const x1 = Math.min(W, right);
+      const y1 = Math.min(H, bottom);
       if (x1 <= x0 || y1 <= y0) continue; // entirely off-screen
       if (x0 < minX) minX = x0;
       if (y0 < minY) minY = y0;
@@ -451,19 +613,20 @@ export class PetModel {
     const gain = 1.6;
     const nx = Math.max(-1, Math.min(1, ((px - W / 2) / (W / 2)) * gain));
     const ny = Math.max(-1, Math.min(1, (-(py - H / 2) / (H / 2)) * gain));
-    // Only wake when the gaze target actually moved. The ~2Hz cursor heartbeat keeps
-    // re-sending the same position and must not hold the renderer at 60fps forever.
-    if (Math.abs(nx - this._lastFocus.x) > 0.01 || Math.abs(ny - this._lastFocus.y) > 0.01) {
-      this._lastFocus.x = nx;
-      this._lastFocus.y = ny;
-      this._wake();
-    }
+    // Ignore sub-threshold updates: the target is already there, so re-applying it would
+    // only wake the renderer and re-run the focus interpolation for no visible change.
+    if (Math.abs(nx - this._lastFocus.x) <= 0.01 && Math.abs(ny - this._lastFocus.y) <= 0.01) return;
+    this._lastFocus.x = nx;
+    this._lastFocus.y = ny;
+    this._wake();
     this.model.internalModel.focusController.focus(nx, ny);
   }
 
   /** Look straight ahead / neutral. */
   lookNeutral() {
     if (!this.model) return;
+    this._lastFocus.x = 0;
+    this._lastFocus.y = 0;
     this.model.internalModel.focusController.focus(0, 0);
     this._wake();
   }

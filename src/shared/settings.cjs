@@ -190,6 +190,26 @@ const CLICK_EXPRESSIONS = [
   { id: '钢盆', label: '钢盆' }
 ];
 
+// Body sizes (体型) — a persistent model customization, not a transient click
+// expression. Each maps to the model's Clothes2 parameter ("2. 大小变"):
+//   0    = 默认体型 (the stock/large body),
+//   0.4  = 体型1 (smaller),
+//   1    = 体型2 (smallest).
+// The ids are what settings.json stores; `clothes` is the Clothes2 value the pet
+// renderer writes to the model every frame.
+const BODY_SIZES = [
+  { id: 'big', label: '大肥鱼', clothes: 0 },
+  { id: 'small', label: '小肥鱼', clothes: 0.4 },
+  { id: 'mini', label: '迷你肥鱼', clothes: 1 }
+];
+const BODY_SIZE_IDS = BODY_SIZES.map((b) => b.id);
+
+// Resolve a body-size id to its Clothes2 parameter value (default = large body).
+function bodyClothesFor(id) {
+  const b = BODY_SIZES.find((x) => x.id === id);
+  return b ? b.clothes : 0;
+}
+
 // Where the hover sidebar sits relative to the pet.
 const SIDEBAR_POSITIONS = ['right', 'left', 'top', 'bottom'];
 
@@ -253,6 +273,8 @@ const DEFAULT_SETTINGS = {
   idleMoves: true,
   idleActions: IDLE_ACTIONS.map((a) => a.id), // which idle actions may play (all on)
   clickExpressions: CLICK_EXPRESSIONS.map((a) => a.id), // which click expressions may play (all on)
+  bodySize: 'big',      // 体型: 'big' (大肥鱼) | 'small' (小肥鱼) | 'mini' (迷你肥鱼)
+  showTail: false,      // 显示尾巴: Clothes5 = 1 (显示) / 0 (隐藏)
   idleIntervalSeconds: 30,                    // seconds between idle actions (5..60)
   sidebarOnHover: true,
   sidebarPosition: 'right', // hover sidebar position: right / left / top / bottom
@@ -476,7 +498,8 @@ function stripPerfPatch(patch) {
 }
 
 module.exports = {
-  DEFAULT_SETTINGS, IDLE_ACTIONS, CLICK_EXPRESSIONS, THEMES, THEME_IDS, THEME_STYLES,
+  DEFAULT_SETTINGS, IDLE_ACTIONS, CLICK_EXPRESSIONS, BODY_SIZES, BODY_SIZE_IDS, bodyClothesFor,
+  THEMES, THEME_IDS, THEME_STYLES,
   Z_ORDER_LABELS, Z_ORDER_OPTIONS, SIDEBAR_POSITIONS, normalizeVisibility, enforceVisibilityPatch,
   TEXTURE_SIZES, IDLE_FPS_OPTIONS, ACTIVE_FPS_OPTIONS, CURSOR_POLL_OPTIONS,
   LOW_POWER_PRESET, NORMAL_PRESET, PERF_MODES, PERF_PATCH_KEYS, isLowPowerPreset, normalizePerformance, applyPerformancePatch,
