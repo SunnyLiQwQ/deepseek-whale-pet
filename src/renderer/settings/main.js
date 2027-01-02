@@ -136,17 +136,19 @@ function render() {
   if (!settings) return;
   for (const [id, key] of toggles) $(id).checked = !!settings[key];
   // The pet must stay recoverable: hiding the pet forces the tray on, hiding the
-  // tray forces the pet visible and stealth off, and stealth forces the tray on.
-  // The main process enforces the same rules; disable the constrained switches here
-  // so the UI shows why a combination is not available.
+  // tray forces the pet visible and stealth off, stealth forces the tray on and does
+  // not allow hiding the pet. The main process enforces the same rules; disable the
+  // constrained switches here so the UI shows why a combination is not available.
   const petHidden = !settings.visible;
   const trayHidden = !settings.showTray;
-  $('visible').disabled = trayHidden;
+  $('visible').disabled = trayHidden || !!settings.passthrough;
   $('tray').disabled = petHidden || !!settings.passthrough;
   $('passthrough').disabled = !traySupported || trayHidden;
   $('visible-sub').textContent = trayHidden
     ? '隐藏托盘图标时，桌宠必须保持显示'
-    : '在桌面显示/隐藏桌宠';
+    : settings.passthrough
+      ? '隐身模式下不允许隐藏桌宠'
+      : '在桌面显示/隐藏桌宠';
   $('tray-sub').textContent = petHidden
     ? '隐藏桌宠时，托盘图标必须显示'
     : settings.passthrough

@@ -212,7 +212,7 @@ function updateSettings(patch) {
   const prev = store.load();
   // Keep the pet recoverable: hiding the pet/tray or enabling stealth forces a
   // consistent combination of visible / showTray / passthrough (see the helper).
-  patch = enforceVisibilityPatch(patch);
+  patch = enforceVisibilityPatch(patch, prev);
   // Performance options: toggling 低占用模式 applies/restores the preset; editing an
   // individual option re-derives lowPower so tray/sidebar stay in sync.
   patch = applyPerformancePatch(patch, prev);
@@ -401,7 +401,7 @@ function buildTrayMenu() {
   return Menu.buildFromTemplate([
     { label: '设置', click: () => openSettings('general') },
     { type: 'separator' },
-    { label: s.visible ? '隐藏窗口' : '显示窗口', click: () => updateSettings({ visible: !store.load().visible }) },
+    { label: s.visible ? '隐藏窗口' : '显示窗口', enabled: !(s.visible && s.passthrough), click: () => updateSettings({ visible: !store.load().visible }) },
     { label: '锁定窗口', type: 'checkbox', checked: s.locked, click: (item) => updateSettings({ locked: item.checked }) },
     { label: '隐身模式', type: 'checkbox', checked: s.passthrough, click: (item) => updateSettings({ passthrough: item.checked }) },
     // 性能优化: master switch, same setting as 设置 → 性能优化 → 开启性能优化. Toggling

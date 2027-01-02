@@ -252,6 +252,7 @@ const Z_ORDER_OPTIONS = [
 //   - hiding the pet requires the tray icon (the only way to bring it back);
 //   - hiding the tray icon requires the pet to stay visible and clickable;
 //   - stealth mode (click-through) requires the tray icon (the only way out of it).
+//   - stealth mode does not allow hiding the pet.
 
 // Canonical form for a stored/loaded settings object. If the tray is hidden it wins
 // over the other fields (pet visible, stealth off); otherwise a hidden pet or active
@@ -261,7 +262,10 @@ function normalizeVisibility(s) {
     s.visible = true;
     s.passthrough = false;
   }
-  if (s.passthrough) s.showTray = true;
+  if (s.passthrough) {
+    s.showTray = true;
+    s.visible = true;
+  }
   if (!s.visible) s.showTray = true;
   return s;
 }
@@ -269,17 +273,25 @@ function normalizeVisibility(s) {
 // Intent-aware correction for an incoming settings patch: decide from what the user
 // asked to change, then set the fields that must follow. "Hiding the tray" wins over
 // "hiding the pet" when a patch (e.g. an imported config) contains both.
-function enforceVisibilityPatch(patch) {
+function enforceVisibilityPatch(patch, prev) {
   const p = { ...(patch || {}) };
   const wantsHiddenTray = p.showTray === false;
   const wantsHiddenPet = p.visible === false;
   if (wantsHiddenTray) {
     p.visible = true;
     p.passthrough = false;
-  } else if (wantsHiddenPet) {
+  }
+  // Effective stealth after the tray rule above: an explicit value in the patch wins,
+  // otherwise the previous setting decides whether stealth is still active.
+  const stealth = p.passthrough === true || (p.passthrough !== false && !!(prev && prev.passthrough));
+  if (stealth) {
+    // Stealth mode requires the tray and does not allow hiding the pet.
+    p.showTray = true;
+    p.visible = true;
+  } else if (wantsHiddenPet && !wantsHiddenTray) {
+    // Hiding the pet requires the tray icon as the way back.
     p.showTray = true;
   }
-  if (p.passthrough === true) p.showTray = true;
   return p;
 }
 

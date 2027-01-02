@@ -96,6 +96,25 @@ test('visibility rules: stealth forces the tray on', () => {
   assert.strictEqual(s.showTray, true);
 });
 
+test('visibility rules: stealth mode does not allow hiding the pet', () => {
+  const s = normalize({ passthrough: true, visible: false, showTray: true });
+  assert.strictEqual(s.visible, true);
+  assert.strictEqual(s.showTray, true);
+  assert.strictEqual(s.passthrough, true);
+  const hide = enforceVisibilityPatch({ visible: false }, { passthrough: true, visible: true, showTray: true });
+  assert.strictEqual(hide.visible, true);
+  assert.strictEqual(hide.showTray, true);
+  const on = enforceVisibilityPatch({ passthrough: true }, { passthrough: false, visible: false, showTray: true });
+  assert.strictEqual(on.passthrough, true);
+  assert.strictEqual(on.visible, true);
+  assert.strictEqual(on.showTray, true);
+  // Hiding the tray still wins and turns stealth off.
+  const tray = enforceVisibilityPatch({ showTray: false, passthrough: true }, { passthrough: false, visible: true, showTray: true });
+  assert.strictEqual(tray.showTray, false);
+  assert.strictEqual(tray.passthrough, false);
+  assert.strictEqual(tray.visible, true);
+});
+
 test('performance: legacy lowPower config maps to the low-power preset', () => {
   const s = normalize({ lowPower: true });
   assert.strictEqual(s.lowPower, true);
