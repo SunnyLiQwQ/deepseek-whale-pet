@@ -23,7 +23,7 @@ export class BehaviorController {
     this._idleTimer = null;
     this._expressionTimer = null;
     this._idleExpression = null;   // which expression the idle action set (if any)
-    this._lastCursor = { x: -1, y: -1, t: 0 };
+    this._lastCursor = { x: -1, y: -1, t: 0, windowX: NaN, windowY: NaN };
     // gesture names -> { on, off } so we can hold then release them.
     this._gestures = {
       '举手': { on: true, off: false },
@@ -116,17 +116,17 @@ export class BehaviorController {
   /** Called with the main-process cursor payload (~30Hz). */
   onCursor(c) {
     if (!this.model.ready) return;
-    const dx = c.x - this._lastCursor.x;
-    const dy = c.y - this._lastCursor.y;
-    const moved = Math.hypot(dx, dy) >= 2;
-    this._lastCursor = { x: c.x, y: c.y, t: c.at };
+    const prev = this._lastCursor;
+    // Ignore duplicate payloads: the main process only sends on real changes, but a
+    // repeated position must not re-run the focus update.
+    if (c.x === prev.x && c.y === prev.y && c.windowX === prev.windowX && c.windowY === prev.windowY) return;
+    this._lastCursor = { x: c.x, y: c.y, t: c.at, windowX: c.windowX, windowY: c.windowY };
 
     if (!this.settings.lookAtCursor) return;
     // Cursor position relative to the pet window, in CSS pixels (same space as the model).
     const px = c.x - c.windowX;
     const py = c.y - c.windowY;
     this.model.focusAt(px, py);
-    void moved;
   }
 
   /** A normal click reaction (bubble + expression + squash). */

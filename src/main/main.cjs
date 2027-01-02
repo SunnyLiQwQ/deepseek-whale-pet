@@ -25,10 +25,16 @@ let traySupported = false; // whether the tray icon can actually be created/disp
 let cursorTimer = null;
 let lastCursor = { x: 0, y: 0 };
 let movingUntil = 0;
-let lastSendAt = 0;
+let lastSentBounds = null;
 let quitting = false;
 let dragBase = null;
 let petReady = false; // true once the pet window has fired ready-to-show
+
+// Cursor polling is adaptive: ~30Hz while the cursor is moving (so gaze/hover feel
+// immediate) and ~7Hz when it is still (enough to notice the next movement). Nothing
+// is sent to the renderer unless the cursor or the window actually moved.
+const CURSOR_FAST_MS = 33;
+const CURSOR_IDLE_MS = 150;
 
 // Fail fast when Electron cannot write to its userData directory. This happens
 // when the project was extracted into a Low-integrity folder (e.g. an AI-agent
@@ -147,6 +153,7 @@ function destroyPetWindow() {
   petWin = null;
   petReady = false;
   dragBase = null;
+  lastSentBounds = null;
   stopCursorLoop();
   if (win && !win.isDestroyed()) {
     win.destroy();
@@ -164,6 +171,8 @@ function applyZOrder(zOrder) {
 function applyGeometry(s) {
   if (!petWin || petWin.isDestroyed()) return;
   petWin.setBounds(layout.computeBounds(screen.getPrimaryDisplay().workArea, s.position, s.scale));
+  // A window move under a still cursor changes the cursor's window-relative position.
+  sendCursor(false);
 }
 
 // Window opacity (0.1..1). Electron's setOpacity expects 0..1.
@@ -275,13 +284,14 @@ function sendCursor(force = false) {
   const now = Date.now();
   const moved = Math.hypot(c.x - lastCursor.x, c.y - lastCursor.y) >= 2;
   if (moved) { lastCursor = c; movingUntil = now + 600; }
-  // Send only when the cursor actually moved (or when forced). A stationary cursor
-  // needs no update — gaze/hover are already in place — so this cuts the idle IPC
-  // stream from ~30Hz to a ~2Hz heartbeat (kept so a window move under a still
-  // cursor still corrects the gaze within half a second).
-  if (!force && !moved && now - lastSendAt < 500) return;
-  lastSendAt = now;
   const b = petWin.getBounds();
+  const boundsChanged = !lastSentBounds
+    || b.x !== lastSentBounds.x || b.y !== lastSentBounds.y
+    || b.width !== lastSentBounds.width || b.height !== lastSentBounds.height;
+  // Only send when the cursor or the window moved (or when forced). With neither
+  // changing, the renderer already has the correct gaze/hover — no idle heartbeat.
+  if (!force && !moved && !boundsChanged) return;
+  lastSentBounds = b;
   petWin.webContents.send('cursor:update', {
     x: c.x, y: c.y, at: now,
     windowX: b.x, windowY: b.y, windowW: b.width, windowH: b.height,
@@ -294,11 +304,18 @@ function sendCursor(force = false) {
 
 function startCursorLoop() {
   if (cursorTimer) return;
-  cursorTimer = setInterval(() => sendCursor(false), 33);
+  cursorTimer = setTimeout(cursorTick, CURSOR_FAST_MS);
+}
+
+function cursorTick() {
+  cursorTimer = null;
+  if (!petWin || petWin.isDestroyed()) return;
+  sendCursor(false);
+  cursorTimer = setTimeout(cursorTick, Date.now() < movingUntil ? CURSOR_FAST_MS : CURSOR_IDLE_MS);
 }
 
 function stopCursorLoop() {
-  if (cursorTimer) { clearInterval(cursorTimer); cursorTimer = null; }
+  if (cursorTimer) { clearTimeout(cursorTimer); cursorTimer = null; }
 }
 
 // ----------------------------------------------------------------- drag
@@ -329,6 +346,7 @@ function dragBy(dx, dy) {
     width: dragBase.width,
     height: dragBase.height
   });
+  sendCursor(false);
 }
 
 function stopDrag(persist = true) {

@@ -41,13 +41,13 @@ function copyDir(srcDir, dstDir) {
 function readJSON(p) { return JSON.parse(fs.readFileSync(p, 'utf8')); }
 function writeJSON(p, data) { fs.writeFileSync(p, JSON.stringify(data, null, '\t'), 'utf8'); }
 
-// The source texture atlas is huge (tiles up to 8192x8192) — ~590 MB of RGBA once
+// The source texture atlas is huge (tiles up to 8192x8192) — ~592 MB of RGBA once
 // decoded, which is absurd for a desktop pet. We build a "low resource" variant for
-// the 低占用模式 toggle: a parallel set of downscaled textures (<=2048px, ~9x less
+// the 低占用模式 toggle: a parallel set of downscaled textures (<=1024px, ~37x less
 // VRAM) plus a second model3.json pointing at them. The full-res originals are left
-// untouched so the toggle can switch between full (~590MB) and low (~64MB) texture
+// untouched so the toggle can switch between full (~592MB) and low (~16MB) texture
 // sets at runtime. Live2D UVs are normalized (0..1), so resizing tiles is safe.
-const TEXTURE_MAX = 2048;
+const TEXTURE_MAX = 1024;
 
 async function generateLowVariant(dstDir) {
   try {

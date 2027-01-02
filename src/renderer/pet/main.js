@@ -51,6 +51,19 @@ function applyTheme(themeId, themes) {
 // the source of the "can't drag / sidebar unresponsive" bugs.
 
 let lastShapeKey = '';
+let lastShapeRects = null;
+let shapeTimer = null;
+
+// True when every rect is within 1px of the previous one. Avoids re-setting the window
+// region 20 times a second for sub-pixel movement of the resting sway.
+function shapeRectsClose(a, b) {
+  if (!a || !b || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (Math.abs(a[i].x - b[i].x) > 1 || Math.abs(a[i].y - b[i].y) > 1
+      || Math.abs(a[i].width - b[i].width) > 1 || Math.abs(a[i].height - b[i].height) > 1) return false;
+  }
+  return true;
+}
 // Recompute and push the window shape = character outline (+ sidebar and bubble when
 // visible). Anything not in the shape is not clickable AND not displayed, so overlays
 // must be added here too.
@@ -73,9 +86,23 @@ function updateShape() {
   if (!rects.length) return;
   // Skip no-op pushes so the periodic refresh below doesn't churn SetWindowRgn.
   const key = JSON.stringify(rects);
-  if (key === lastShapeKey) return;
+  if (key === lastShapeKey || shapeRectsClose(rects, lastShapeRects)) return;
   lastShapeKey = key;
+  lastShapeRects = rects;
   window.pet.setShape(rects);
+}
+
+// The shape only needs to follow the character quickly while it is animating. In
+// low-power idle (slow physics sway) a 5Hz refresh is plenty and avoids 15 extra
+// SetWindowRgn calls per second.
+function scheduleShapeRefresh() {
+  if (shapeTimer) clearTimeout(shapeTimer);
+  const delay = model.isIdleThrottled() ? 200 : 50;
+  shapeTimer = setTimeout(() => {
+    shapeTimer = null;
+    if (model.ready) updateShape();
+    scheduleShapeRefresh();
+  }, delay);
 }
 
 // Called from cursor poll: drives gaze (always) and sidebar show/hide (unless in
@@ -160,10 +187,7 @@ async function bootstrap() {
     // The window shape is derived from the character's drawable vertices (cheap, no
     // readback). The character moves (gaze sway, idle motions, the click squash), so
     // refresh the outline frequently to keep it tracking the model without clipping.
-    setInterval(() => {
-      if (!model.ready) return;
-      updateShape();
-    }, 50);
+    scheduleShapeRefresh();
   } catch (err) {
     console.error('[pet] model load failed:', err);
     document.getElementById('loading').textContent = '模型加载失败: ' + (err && err.message ? err.message : err);

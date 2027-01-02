@@ -37,6 +37,12 @@ function lerpView(z) {
 // the character can move without hitting the window edge.
 const FIT = 0.82;
 
+// Frame caps in 低占用模式. 15fps is plenty for the slow resting sway; motions,
+// expressions and gaze changes still wake the ticker, capped at 30fps so a low-power
+// pet never drops frames the user is actively watching at full speed.
+const LOW_POWER_IDLE_FPS = 15;
+const LOW_POWER_ACTIVE_FPS = 30;
+
 export class PetModel {
   constructor({ canvas, modelUrl }) {
     this.canvas = canvas;
@@ -58,9 +64,8 @@ export class PetModel {
     this.lockDefaultExpression = false;
     // Render throttling. The model (with physics) technically animates every frame,
     // but when the cursor is still and no motion/expression is playing, only the slow
-    // physics sway changes — 30fps is indistinguishable there and roughly halves GPU
-    // and CPU. We track "activity" and dial the ticker between 60fps (active) and
-    // 30fps (idle) instead of rendering 60 near-identical frames every second forever.
+    // physics sway changes. We track "activity" and, in 低占用模式, cap the ticker at
+    // 30fps while active and 15fps while idle; normal mode runs unthrottled.
     this._active = true;
     this._lastActivity = 0;
     this._idleTimer = null;
@@ -368,8 +373,9 @@ export class PetModel {
       if (y1 > maxY) maxY = y1;
     }
     if (maxX < 0 || maxY < 0) return [];
-    // Slight outward pad so a single antialiased edge doesn't clip the visible outline.
-    const pad = 1;
+    // Slight outward pad so a single antialiased edge doesn't clip the visible outline;
+    // the extra pixel also covers the small tolerance in the renderer's shape dedupe.
+    const pad = 2;
     const x = Math.max(0, minX - pad);
     const y = Math.max(0, minY - pad);
     const w = Math.min(W, maxX + pad) - x;
@@ -505,13 +511,15 @@ export class PetModel {
 
   _applyActive() {
     const t = this.app && this.app.ticker;
-    if (t) t.maxFPS = (!this._lowPower || this._active) ? 0 : 30;
+    if (!t) return;
+    if (!this._lowPower) t.maxFPS = 0;
+    else t.maxFPS = this._active ? LOW_POWER_ACTIVE_FPS : LOW_POWER_IDLE_FPS;
   }
 
   /**
-   * Turn 低占用模式 on/off. When on, idle rendering is throttled to 30fps (see _settleCheck);
-   * when off, the renderer always runs at full speed. The texture switch itself is done
-   * separately by reloading the model (see reload()).
+   * Turn 低占用模式 on/off. When on, the ticker is capped at 30fps while active and 15fps
+   * while idle (see _settleCheck); when off, the renderer runs at full speed. The texture
+   * switch itself is done separately by reloading the model (see reload()).
    */
   setLowPower(v) {
     const low = !!v;
@@ -545,6 +553,9 @@ export class PetModel {
 
   /** External "something changed" signal (e.g. the click squash in the behavior layer). */
   wake() { this._wake(); }
+
+  /** True while the low-power idle throttle is active (slow refresh, slow shape updates). */
+  isIdleThrottled() { return this._lowPower && !this._active; }
 
   destroy() {
     this._ro?.disconnect();

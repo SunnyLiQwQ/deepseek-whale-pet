@@ -95,7 +95,7 @@ npm run prepare:model
 `prepare:model` 会：
 
 - 复制模型资源到 `assets/model/`；
-- 生成**低占用贴图**（最长边 ≤2048px）到 `assets/model/*.low/`，以及 `大肥鱼.model3.low.json`（供设置里的「低占用模式」使用）；
+- 生成**低占用贴图**（最长边 ≤1024px）到 `assets/model/*.low/`，以及 `大肥鱼.model3.low.json`（供设置里的「低占用模式」使用）；
 - 生成系统托盘图标 `assets/icon.png` / `assets/icon.ico`；
 - 生成渲染层清单 `src/renderer/pet/model-manifest.json`。
 
