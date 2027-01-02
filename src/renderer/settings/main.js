@@ -165,14 +165,17 @@ function render() {
   const interval = $('idleInterval');
   interval.value = settings.idleIntervalSeconds ?? 20;
   $('sidebarPos').value = settings.sidebarPosition || 'right';
-  // 性能优化 selects.
-  $('textureSize').value = settings.textureSize || 'full';
-  $('idleFps').value = String(settings.idleFps ?? 60);
-  $('activeFps').value = String(settings.activeFps ?? 60);
-  $('cursorPollMs').value = String(settings.cursorPollMs ?? 16);
-  // 只有打开「开启性能优化」时，下面的选项才可修改。
+  // 性能优化 selects. While 开启性能优化 is off the UI shows 性能模式 (highest values);
+  // the saved preset stays in settings.json and is restored when the switch is on.
   const perfOff = !settings.perfEnabled;
-  const perfMode = ['performance', 'lowPower', 'custom'].includes(settings.perfMode) ? settings.perfMode : 'performance';
+  const perfMode = perfOff ? 'performance'
+    : (['performance', 'lowPower', 'custom'].includes(settings.perfMode) ? settings.perfMode : 'performance');
+  const shownPerf = perfOff ? { textureSize: 'full', idleFps: 60, activeFps: 60, cursorPollMs: 16 } : settings;
+  $('textureSize').value = shownPerf.textureSize || 'full';
+  $('idleFps').value = String(shownPerf.idleFps ?? 60);
+  $('activeFps').value = String(shownPerf.activeFps ?? 60);
+  $('cursorPollMs').value = String(shownPerf.cursorPollMs ?? 16);
+  // 只有打开「开启性能优化」时，下面的选项才可修改。
   // 性能模式 / 低占用模式下四个选项为只读；只有自定义预设可修改。
   const perfReadOnly = perfOff || perfMode !== 'custom';
   $('textureSize').disabled = perfReadOnly;

@@ -325,10 +325,11 @@ function normalizePerformance(s, input) {
     else s.perfMode = 'custom';
   }
   if (!PERF_MODES.includes(s.perfMode)) s.perfMode = 'performance';
-  // Enforce the selected mode's values; master off resets to 性能模式 (highest).
+  // When 开启性能优化 is off the user's preset (perfMode + the four values) is kept
+  // untouched in settings.json; only the effective runtime configuration falls back
+  // to the highest values (see effectivePerformance). Turning it on restores the preset.
   if (s.perfEnabled === false) {
-    s.perfMode = 'performance';
-    Object.assign(s, NORMAL_PRESET, { lowPower: false });
+    s.lowPower = false;
   } else if (s.perfMode === 'performance') {
     Object.assign(s, NORMAL_PRESET, { lowPower: false });
   } else if (s.perfMode === 'lowPower') {
@@ -337,6 +338,13 @@ function normalizePerformance(s, input) {
     s.lowPower = false;
   }
   return s;
+}
+
+// The preset mode shown/used at runtime: when 开启性能优化 is off the UI shows 性能模式
+// (highest values) while the stored preset stays intact for the next enable.
+function effectivePerfMode(s) {
+  if (!s || s.perfEnabled === false) return 'performance';
+  return PERF_MODES.includes(s.perfMode) ? s.perfMode : 'performance';
 }
 
 // The values actually applied at runtime.
@@ -385,8 +393,12 @@ function applyPerformancePatch(patch, prev) {
     return p;
   }
   if (p.perfEnabled === false) {
-    p.perfMode = 'performance';
-    Object.assign(p, NORMAL_PRESET, { lowPower: false, perfEnabled: false });
+    // Keep the stored preset: only switch the master off. Drop any mode/option keys
+    // sent together with the switch so the saved preset cannot be overwritten.
+    delete p.perfMode;
+    for (const k of PERF_KEYS) delete p[k];
+    p.perfEnabled = false;
+    p.lowPower = false;
     return p;
   }
   if (p.lowPower === true) {
@@ -414,5 +426,5 @@ module.exports = {
   Z_ORDER_LABELS, Z_ORDER_OPTIONS, SIDEBAR_POSITIONS, normalizeVisibility, enforceVisibilityPatch,
   TEXTURE_SIZES, IDLE_FPS_OPTIONS, ACTIVE_FPS_OPTIONS, CURSOR_POLL_OPTIONS,
   LOW_POWER_PRESET, NORMAL_PRESET, PERF_MODES, isLowPowerPreset, normalizePerformance, applyPerformancePatch,
-  effectivePerformance
+  effectivePerformance, effectivePerfMode
 };
