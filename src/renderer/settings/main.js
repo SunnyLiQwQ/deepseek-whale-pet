@@ -189,6 +189,7 @@ function render() {
   $('perf-loading-note').hidden = !perfLoading;
   $('btn-reset').disabled = perfLoading;
   $('btn-import').disabled = perfLoading;
+  $('btn-export').disabled = perfLoading;
   document.querySelectorAll('#perfMode .zcard').forEach((c) => {
     c.classList.toggle('sel', c.dataset.mode === perfMode);
   });

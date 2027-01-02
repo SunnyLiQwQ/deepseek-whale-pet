@@ -607,6 +607,7 @@ function registerIpc() {
   // Manual update check: only runs when the user clicks "检查更新" in settings.
   ipcMain.handle('settings:check-update', () => checkForUpdate((url, opts) => net.fetch(url, opts), { currentVersion: app.getVersion() }));
   ipcMain.handle('settings:export-config', async () => {
+    if (perfLoading) return { ok: false, message: '正在加载贴图，请稍后再试' };
     const win = settingsWin && !settingsWin.isDestroyed() ? settingsWin : undefined;
     const r = await dialog.showSaveDialog(win, {
       title: '导出偏好配置',
