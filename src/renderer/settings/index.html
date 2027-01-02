@@ -82,6 +82,7 @@
     .toggle input:checked + .sl { background: var(--accent); }
     .toggle input:checked + .sl::before { transform: translateX(18px); }
     .toggle input:disabled + .sl { opacity: 0.45; cursor: not-allowed; }
+    .row select:disabled { opacity: 0.45; cursor: not-allowed; }
 
     /* multi-select action chips */
     .chips { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -258,47 +259,49 @@
           <h2 class="pane-title">性能优化</h2>
           <div class="card">
             <div class="row">
-              <div><div class="lab">低占用模式</div><div class="sub" id="lowpower-sub">一键开启：1024px 贴图、空闲 15fps、动作 30fps、光标 66ms</div></div>
+              <div><div class="lab">开启性能优化</div></div>
+              <label class="toggle"><input type="checkbox" id="perfEnabled" /><span class="sl"></span></label>
+            </div>
+            <div class="row">
+              <div><div class="lab">低占用模式</div><div class="sub">一键设置所有优化选项到最低占用</div></div>
               <label class="toggle"><input type="checkbox" id="lowpower" /><span class="sl"></span></label>
             </div>
             <div class="row">
               <div><div class="lab">贴图大小</div><div class="sub">越小越省内存；完整贴图最清晰</div></div>
               <select id="textureSize">
-                <option value="full">完整（最清晰）</option>
-                <option value="2048">2048px（均衡）</option>
-                <option value="1024">1024px（最省内存）</option>
+                <option value="full">完整贴图</option>
+                <option value="2048">2048px</option>
+                <option value="1024">1024px</option>
               </select>
             </div>
             <div class="row">
               <div><div class="lab">空闲帧率</div><div class="sub">光标静止且没有动作时的渲染帧率</div></div>
               <select id="idleFps">
-                <option value="10">10 fps</option>
-                <option value="15">15 fps</option>
-                <option value="20">20 fps</option>
-                <option value="30">30 fps</option>
-                <option value="60">60 fps</option>
+                <option value="60">60fps</option>
+                <option value="30">30fps</option>
+                <option value="20">20fps</option>
+                <option value="15">15fps</option>
               </select>
             </div>
             <div class="row">
               <div><div class="lab">动作帧率</div><div class="sub">表情、动作和光标跟随时的最高帧率</div></div>
               <select id="activeFps">
-                <option value="30">30 fps</option>
-                <option value="60">60 fps</option>
+                <option value="60">60fps</option>
+                <option value="30">30fps</option>
               </select>
             </div>
             <div class="row">
               <div><div class="lab">光标轮询</div><div class="sub">光标移动时的查询间隔；静止时自动放慢</div></div>
               <select id="cursorPollMs">
-                <option value="16">16ms（60Hz）</option>
-                <option value="33">33ms（30Hz）</option>
-                <option value="66">66ms（15Hz）</option>
-                <option value="100">100ms（10Hz）</option>
+                <option value="16">60Hz</option>
+                <option value="33">30Hz</option>
+                <option value="66">15Hz</option>
               </select>
             </div>
           </div>
           <div class="card" style="margin-top: 12px;">
             <div class="row" style="border-top: none;">
-              <div><div class="sub">单独修改任一选项后，低占用模式会根据是否仍为预设自动开启或关闭；侧栏电池与托盘菜单同步。</div></div>
+              <div><div class="sub">打开低占用模式时，一键设置所有优化选项为最低：1024px贴图，空闲帧率15fps，动作帧率30fps，光标轮询15Hz</div></div>
             </div>
           </div>
         </section>
@@ -357,7 +360,7 @@
         <section class="pane" data-cat="about" hidden>
           <h2 class="pane-title">关于</h2>
           <div class="card about-hero">
-            <div class="about-name">Deepseek Whale Pet <span class="version-badge" id="about-version">v0.4.1</span></div>
+            <div class="about-name">Deepseek Whale Pet <span class="version-badge" id="about-version">v0.4.2</span></div>
             <div class="about-desc">一个基于 Electron + PixiJS + Live2D Cubism 的 Windows 桌面宠物。</div>
           </div>
           <div class="card">

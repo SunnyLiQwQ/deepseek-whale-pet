@@ -6,7 +6,7 @@ const layout = require('./layout.cjs');
 const win32 = require('./win32.cjs');
 const { getStore } = require('./store-access.cjs');
 const { registerScheme, serveApp } = require('./protocol.cjs');
-const { THEMES, THEME_STYLES, enforceVisibilityPatch, applyPerformancePatch } = require('../shared/settings.cjs');
+const { THEMES, THEME_STYLES, enforceVisibilityPatch, applyPerformancePatch, effectivePerformance } = require('../shared/settings.cjs');
 const { validateConfigSettings } = require('./settings-store.cjs');
 const { checkForUpdate } = require('./update-check.cjs');
 const { confirmQuit: askQuit } = require('./quit-confirm.cjs');
@@ -29,7 +29,7 @@ let lastSentBounds = null;
 let quitting = false;
 let dragBase = null;
 let petReady = false; // true once the pet window has fired ready-to-show
-let cursorPollMs = 33; // active cursor polling interval; kept in sync with settings
+let cursorPollMs = 16; // active cursor polling interval; kept in sync with effective settings
 
 // Cursor polling is adaptive: the configured interval while the cursor is moving and a
 // slower interval when it is still (enough to notice the next movement). Nothing is
@@ -225,7 +225,7 @@ function updateSettings(patch) {
     patch = p;
   }
   const next = store.save(patch);
-  cursorPollMs = next.cursorPollMs;
+  cursorPollMs = effectivePerformance(next).cursorPollMs;
   if (next.zOrder !== prev.zOrder) applyZOrder(next.zOrder);
   if (next.scale !== prev.scale || next.position.x !== prev.position.x || next.position.y !== prev.position.y) applyGeometry(next);
   if (next.opacity !== prev.opacity) applyOpacity(next.opacity);
@@ -234,7 +234,7 @@ function updateSettings(patch) {
   if (next.showTray !== prev.showTray || next.passthrough !== prev.passthrough) applyTray();
   if (next.passthrough !== prev.passthrough) applyPassthrough(next.passthrough);
   // Rebuild the tray menu so checkboxes/radio items reflect the current settings.
-  if (next.locked !== prev.locked || next.visible !== prev.visible || next.zOrder !== prev.zOrder || next.passthrough !== prev.passthrough || next.lowPower !== prev.lowPower) {
+  if (next.locked !== prev.locked || next.visible !== prev.visible || next.zOrder !== prev.zOrder || next.passthrough !== prev.passthrough || next.lowPower !== prev.lowPower || next.perfEnabled !== prev.perfEnabled) {
     if (tray && !tray.isDestroyed()) tray.setContextMenu(buildTrayMenu());
   }
   broadcast('settings:changed', next);
@@ -404,9 +404,9 @@ function buildTrayMenu() {
     { label: s.visible ? '隐藏窗口' : '显示窗口', click: () => updateSettings({ visible: !store.load().visible }) },
     { label: '锁定窗口', type: 'checkbox', checked: s.locked, click: (item) => updateSettings({ locked: item.checked }) },
     { label: '隐身模式', type: 'checkbox', checked: s.passthrough, click: (item) => updateSettings({ passthrough: item.checked }) },
-    // 低占用模式: same setting as 设置 → 系统设置 → 低占用模式; toggling broadcasts
-    // settings:changed so the pet reloads its low/full texture set immediately.
-    { label: '低占用模式', type: 'checkbox', checked: !!s.lowPower, click: (item) => updateSettings({ lowPower: item.checked }) },
+    // 性能优化: master switch, same setting as 设置 → 性能优化 → 开启性能优化. Toggling
+    // broadcasts settings:changed so the pet applies/restores its performance options.
+    { label: '性能优化', type: 'checkbox', checked: !!s.perfEnabled, click: (item) => updateSettings({ perfEnabled: item.checked }) },
     {
       label: '窗口层级',
       submenu: [
@@ -502,7 +502,7 @@ function registerIpc() {
   ipcMain.handle('settings:update', (_e, patch) => updateSettings(patch));
   ipcMain.handle('settings:reset', () => {
     const next = store.reset();
-    cursorPollMs = next.cursorPollMs;
+    cursorPollMs = effectivePerformance(next).cursorPollMs;
     applyZOrder(next.zOrder); applyGeometry(next); applyAutostart(next.autostart); applyTray();
     applyOpacity(next.opacity); applyVisible(next.visible); applyPassthrough(next.passthrough);
     if (tray && !tray.isDestroyed()) tray.setContextMenu(buildTrayMenu());
@@ -629,7 +629,7 @@ function stopSettingsDrag() { if (settingsDragTimer) { clearInterval(settingsDra
 app.whenReady().then(() => {
   serveApp(APP_ROOT);
   registerIpc();
-  cursorPollMs = store.load().cursorPollMs;
+  cursorPollMs = effectivePerformance(store.load()).cursorPollMs;
   // A saved "hidden" state must not load the renderer at all: the pet window is
   // only created when it should actually be shown.
   if (store.load().visible) createPetWindow();

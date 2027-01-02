@@ -5,6 +5,7 @@ import { pickReaction } from './behaviors/reactions.js';
 import { Sidebar } from './ui/sidebar.js';
 import { Bubble } from './ui/bubble.js';
 import manifest from './model-manifest.json';
+import { effectivePerformance } from '../../shared/settings.cjs';
 
 const canvas = document.getElementById('stage');
 const root = document.getElementById('app');
@@ -152,14 +153,17 @@ async function bootstrap() {
   applyTheme(settings.theme, themes);
   behavior.applySettings(settings);
   sidebar.applySettings(settings);
-  // Pick the texture set and frame caps before the model loads.
-  model.modelUrl = modelUrlFor(settings.textureSize);
-  model.setFrameRates(settings.idleFps, settings.activeFps);
+  // Pick the texture set and frame caps before the model loads. When 开启性能优化 is
+  // off the stored options are ignored and the normal preset is used.
+  const perf = effectivePerformance(settings);
+  model.modelUrl = modelUrlFor(perf.textureSize);
+  model.setFrameRates(perf.idleFps, perf.activeFps);
 
   window.pet.onSettings((s) => {
     const prev = settings;
     const prevViewZoom = prev ? prev.viewZoom : undefined;
-    const prevTextureSize = prev ? prev.textureSize : undefined;
+    const prevPerf = effectivePerformance(prev);
+    const nextPerf = effectivePerformance(s);
     settings = s;
     applyTheme(settings.theme, themes);
     behavior.applySettings(s);
@@ -167,13 +171,13 @@ async function bootstrap() {
     if (s.viewZoom !== undefined && s.viewZoom !== prevViewZoom) {
       model.setViewZoom(s.viewZoom);
     }
-    if (s.textureSize !== undefined && s.textureSize !== prevTextureSize) {
+    if (nextPerf.textureSize !== prevPerf.textureSize) {
       // Reload with the matching texture set. The model is briefly removed while
       // loading, then the window shape is refreshed once it is back.
-      model.reload(modelUrlFor(s.textureSize)).then(() => updateShape());
+      model.reload(modelUrlFor(nextPerf.textureSize)).then(() => updateShape());
     }
-    if (s.idleFps !== undefined || s.activeFps !== undefined) {
-      model.setFrameRates(s.idleFps, s.activeFps);
+    if (nextPerf.idleFps !== prevPerf.idleFps || nextPerf.activeFps !== prevPerf.activeFps) {
+      model.setFrameRates(nextPerf.idleFps, nextPerf.activeFps);
     }
     updateShape();
   });
@@ -215,7 +219,7 @@ function handleAction(action) {
       window.pet.updateSettings({ passthrough: !settings.passthrough });
       break;
     case 'lowpower':
-      window.pet.updateSettings({ lowPower: !settings.lowPower });
+      window.pet.updateSettings({ perfEnabled: !settings.perfEnabled });
       break;
     case 'corner':
       window.pet.resetPosition();

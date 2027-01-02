@@ -42,7 +42,8 @@ const toggles = [
   ['bubbles', 'bubbles'],
   ['tray', 'showTray'],
   ['autostart', 'autostart'],
-  ['lowpower', 'lowPower']
+  ['lowpower', 'lowPower'],
+  ['perfEnabled', 'perfEnabled']
 ];
 const sliders = [
   ['scale', 'scale', 0.45, 1.8, (v) => `${Math.round(v * 100)}%`],
@@ -167,10 +168,14 @@ function render() {
   $('textureSize').value = settings.textureSize || 'full';
   $('idleFps').value = String(settings.idleFps ?? 60);
   $('activeFps').value = String(settings.activeFps ?? 60);
-  $('cursorPollMs').value = String(settings.cursorPollMs ?? 33);
-  $('lowpower-sub').textContent = settings.lowPower
-    ? '已启用：1024px 贴图、空闲 15fps、动作 30fps、光标 66ms'
-    : '一键开启：1024px 贴图、空闲 15fps、动作 30fps、光标 66ms';
+  $('cursorPollMs').value = String(settings.cursorPollMs ?? 16);
+  // 只有打开「开启性能优化」时，下面的选项才可修改。
+  const perfOff = !settings.perfEnabled;
+  $('lowpower').disabled = perfOff;
+  $('textureSize').disabled = perfOff;
+  $('idleFps').disabled = perfOff;
+  $('activeFps').disabled = perfOff;
+  $('cursorPollMs').disabled = perfOff;
   // theme: 主题样式 (纯色/渐变色) is derived from the persisted theme id; the
   // 主题颜色 dropdown only lists the themes of the current style.
   const styleList = themeStyles || [];

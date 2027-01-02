@@ -196,14 +196,14 @@ const SIDEBAR_POSITIONS = ['right', 'left', 'top', 'bottom'];
 // ------------------------------------------------------------------ performance options
 // 低占用模式 is a one-click preset: it is on exactly while all four values below match
 // the low-power preset. Changing any single option turns it off (or back on if the
-// values happen to match the preset again), so the settings page, sidebar and tray
-// always agree about the current mode.
+// values happen to match the preset again). 开启性能优化 (perfEnabled) is the master
+// switch: when off, the stored values are preserved but the normal preset is used.
 const TEXTURE_SIZES = ['full', '2048', '1024'];
-const IDLE_FPS_OPTIONS = [10, 15, 20, 30, 60];
-const ACTIVE_FPS_OPTIONS = [30, 60];
-const CURSOR_POLL_OPTIONS = [16, 33, 66, 100];
+const IDLE_FPS_OPTIONS = [60, 30, 20, 15];
+const ACTIVE_FPS_OPTIONS = [60, 30];
+const CURSOR_POLL_OPTIONS = [16, 33, 66];
 const LOW_POWER_PRESET = { textureSize: '1024', idleFps: 15, activeFps: 30, cursorPollMs: 66 };
-const NORMAL_PRESET = { textureSize: 'full', idleFps: 60, activeFps: 60, cursorPollMs: 33 };
+const NORMAL_PRESET = { textureSize: 'full', idleFps: 60, activeFps: 60, cursorPollMs: 16 };
 const PERF_KEYS = Object.keys(LOW_POWER_PRESET);
 
 function isLowPowerPreset(s) {
@@ -230,11 +230,12 @@ const DEFAULT_SETTINGS = {
   showTray: true,     // whether to show the system tray icon
   rightClickSettings: true, // right-click the pet opens the settings window
   passthrough: false, // click-through mode: pet ignores all mouse, only watches cursor
+  perfEnabled: false, // 开启性能优化: master switch; off = options disabled and normal preset used
   lowPower: false,    // 低占用模式: true while the four performance options match the preset
   textureSize: 'full', // 'full' | '2048' | '1024' (longest side of the low-res texture set)
-  idleFps: 60,         // frame cap while resting (10 / 15 / 20 / 30 / 60)
-  activeFps: 60,       // frame cap while a motion/expression/gaze is active (30 / 60)
-  cursorPollMs: 33,    // cursor polling interval while moving (16 / 33 / 66 / 100 ms)
+  idleFps: 60,         // frame cap while resting (60 / 30 / 20 / 15)
+  activeFps: 60,       // frame cap while a motion/expression/gaze is active (60 / 30)
+  cursorPollMs: 16,    // cursor polling interval while moving (16 / 33 / 66 ms = 60 / 30 / 15 Hz)
   theme: 'white',     // UI theme id (see THEMES)
   autostart: false
 };
@@ -288,23 +289,39 @@ function normalizePerformance(s, input) {
   const src = input && typeof input === 'object' ? input : {};
   const hasPerf = PERF_KEYS.some((k) => k in src);
   if (!hasPerf) Object.assign(s, src.lowPower === true ? LOW_POWER_PRESET : NORMAL_PRESET);
+  // Migration for configs that predate the master switch: configs that already
+  // contain performance fields keep them active; older configs follow lowPower.
+  if (typeof src.perfEnabled !== 'boolean') s.perfEnabled = hasPerf ? true : src.lowPower === true;
+  if (typeof s.perfEnabled !== 'boolean') s.perfEnabled = false;
   if (!TEXTURE_SIZES.includes(s.textureSize)) s.textureSize = 'full';
   if (!IDLE_FPS_OPTIONS.includes(s.idleFps)) s.idleFps = 60;
   if (!ACTIVE_FPS_OPTIONS.includes(s.activeFps)) s.activeFps = 60;
-  if (!CURSOR_POLL_OPTIONS.includes(s.cursorPollMs)) s.cursorPollMs = 33;
+  if (!CURSOR_POLL_OPTIONS.includes(s.cursorPollMs)) s.cursorPollMs = 16;
   s.lowPower = isLowPowerPreset(s);
   return s;
 }
 
+// The values actually applied at runtime: the stored options when 开启性能优化 is on,
+// otherwise the normal preset (highest quality / frame rate).
+function effectivePerformance(s) {
+  if (!s || s.perfEnabled === false) return { ...NORMAL_PRESET };
+  return {
+    textureSize: TEXTURE_SIZES.includes(s.textureSize) ? s.textureSize : 'full',
+    idleFps: IDLE_FPS_OPTIONS.includes(s.idleFps) ? s.idleFps : 60,
+    activeFps: ACTIVE_FPS_OPTIONS.includes(s.activeFps) ? s.activeFps : 60,
+    cursorPollMs: CURSOR_POLL_OPTIONS.includes(s.cursorPollMs) ? s.cursorPollMs : 16
+  };
+}
+
 // Intent-aware correction for an incoming settings patch:
-//   - turning lowPower on applies the low-power preset;
+//   - turning lowPower on applies the low-power preset and enables 开启性能优化;
 //   - turning it off restores the normal preset;
 //   - editing an individual option re-derives lowPower from the merged result.
 function applyPerformancePatch(patch, prev) {
   const p = { ...(patch || {}) };
   const prevLow = !!(prev && prev.lowPower);
   if (p.lowPower === true && !prevLow) {
-    Object.assign(p, LOW_POWER_PRESET, { lowPower: true });
+    Object.assign(p, LOW_POWER_PRESET, { lowPower: true, perfEnabled: true });
     return p;
   }
   if (p.lowPower === false && prevLow) {
@@ -321,5 +338,6 @@ module.exports = {
   DEFAULT_SETTINGS, IDLE_ACTIONS, CLICK_EXPRESSIONS, THEMES, THEME_IDS, THEME_STYLES,
   Z_ORDER_LABELS, Z_ORDER_OPTIONS, SIDEBAR_POSITIONS, normalizeVisibility, enforceVisibilityPatch,
   TEXTURE_SIZES, IDLE_FPS_OPTIONS, ACTIVE_FPS_OPTIONS, CURSOR_POLL_OPTIONS,
-  LOW_POWER_PRESET, NORMAL_PRESET, isLowPowerPreset, normalizePerformance, applyPerformancePatch
+  LOW_POWER_PRESET, NORMAL_PRESET, isLowPowerPreset, normalizePerformance, applyPerformancePatch,
+  effectivePerformance
 };

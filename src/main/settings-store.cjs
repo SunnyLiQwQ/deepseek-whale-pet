@@ -78,7 +78,7 @@ const NUMERIC_RANGES = {
 
 const BOOLEAN_KEYS = [
   'visible', 'locked', 'lookAtCursor', 'idleMoves', 'sidebarOnHover',
-  'bubbles', 'showTray', 'rightClickSettings', 'passthrough', 'autostart', 'lowPower'
+  'bubbles', 'showTray', 'rightClickSettings', 'passthrough', 'autostart', 'lowPower', 'perfEnabled'
 ];
 
 function validateConfigValue(key, value) {

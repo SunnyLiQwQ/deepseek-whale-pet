@@ -10,7 +10,7 @@ export class Sidebar {
     this.visible = false;
     this._transitionUntil = 0;
     this._hideTimer = null;
-    this.settings = { sidebarOnHover: true, locked: !!isLocked, zOrder: zOrder ?? 0, passthrough: false, lowPower: false };
+    this.settings = { sidebarOnHover: true, locked: !!isLocked, zOrder: zOrder ?? 0, passthrough: false, perfEnabled: false };
 
     this.el.querySelectorAll('button').forEach((btn) => {
       btn.addEventListener('click', (e) => {
@@ -30,7 +30,7 @@ export class Sidebar {
     if (s.locked !== undefined) this.settings.locked = s.locked;
     if (s.zOrder !== undefined) this.settings.zOrder = s.zOrder;
     if (s.passthrough !== undefined) this.settings.passthrough = s.passthrough;
-    if (s.lowPower !== undefined) this.settings.lowPower = !!s.lowPower;
+    if (s.perfEnabled !== undefined) this.settings.perfEnabled = !!s.perfEnabled;
     if (s.sidebarPosition !== undefined) this.el.dataset.pos = s.sidebarPosition;
     this.render();
   }
@@ -47,10 +47,8 @@ export class Sidebar {
     ghostBtn.classList.toggle('active', !!this.settings.passthrough);
     ghostBtn.title = this.settings.passthrough ? '取消隐身' : '隐身';
     const batteryBtn = this.el.querySelector('[data-action="lowpower"]');
-    batteryBtn.classList.toggle('active', !!this.settings.lowPower);
-    // Like the 隐身/置顶 buttons, the tooltip names what clicking will switch to:
-    // in low-power mode it offers 正常模式, otherwise it offers 低占用模式.
-    batteryBtn.title = this.settings.lowPower ? '正常模式' : '低占用模式';
+    batteryBtn.classList.toggle('active', !!this.settings.perfEnabled);
+    batteryBtn.title = '性能优化';
   }
 
   show() {
