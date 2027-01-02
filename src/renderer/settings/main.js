@@ -42,7 +42,6 @@ const toggles = [
   ['bubbles', 'bubbles'],
   ['tray', 'showTray'],
   ['autostart', 'autostart'],
-  ['lowpower', 'lowPower'],
   ['perfEnabled', 'perfEnabled']
 ];
 const sliders = [
@@ -173,11 +172,20 @@ function render() {
   $('cursorPollMs').value = String(settings.cursorPollMs ?? 16);
   // 只有打开「开启性能优化」时，下面的选项才可修改。
   const perfOff = !settings.perfEnabled;
-  $('lowpower').disabled = perfOff;
   $('textureSize').disabled = perfOff;
   $('idleFps').disabled = perfOff;
   $('activeFps').disabled = perfOff;
   $('cursorPollMs').disabled = perfOff;
+  $('perfCard').classList.toggle('disabled', perfOff);
+  // The selected preset card is derived from the current values; manual edits
+  // naturally move the selection to 自定义预设.
+  const perfMode = settings.lowPower ? 'lowPower'
+    : (settings.textureSize === 'full' && settings.idleFps === 60 && settings.activeFps === 60 && settings.cursorPollMs === 16)
+      ? 'performance'
+      : 'custom';
+  document.querySelectorAll('#perfMode .zcard').forEach((c) => {
+    c.classList.toggle('sel', c.dataset.mode === perfMode);
+  });
   // theme: 主题样式 (纯色/渐变色) is derived from the persisted theme id; the
   // 主题颜色 dropdown only lists the themes of the current style.
   const styleList = themeStyles || [];
@@ -270,6 +278,12 @@ function bind() {
   $('idleFps').addEventListener('change', (e) => update({ idleFps: Number(e.target.value) }));
   $('activeFps').addEventListener('change', (e) => update({ activeFps: Number(e.target.value) }));
   $('cursorPollMs').addEventListener('change', (e) => update({ cursorPollMs: Number(e.target.value) }));
+  document.querySelectorAll('#perfMode .zcard').forEach((c) => {
+    c.addEventListener('click', () => {
+      if (!settings || !settings.perfEnabled) return;
+      update({ perfPreset: c.dataset.mode });
+    });
+  });
   document.querySelectorAll('#zorder .zcard').forEach((c) => {
     c.addEventListener('click', () => update({ zOrder: Number(c.dataset.z) }));
   });

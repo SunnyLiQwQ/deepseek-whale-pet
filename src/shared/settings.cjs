@@ -204,6 +204,8 @@ const ACTIVE_FPS_OPTIONS = [60, 30];
 const CURSOR_POLL_OPTIONS = [16, 33, 66];
 const LOW_POWER_PRESET = { textureSize: '1024', idleFps: 15, activeFps: 30, cursorPollMs: 66 };
 const NORMAL_PRESET = { textureSize: 'full', idleFps: 60, activeFps: 60, cursorPollMs: 16 };
+// Balanced starting point used when 自定义预设 is chosen while a preset is active.
+const CUSTOM_PRESET = { textureSize: '2048', idleFps: 30, activeFps: 60, cursorPollMs: 33 };
 const PERF_KEYS = Object.keys(LOW_POWER_PRESET);
 
 function isLowPowerPreset(s) {
@@ -335,6 +337,31 @@ function effectivePerformance(s) {
 function applyPerformancePatch(patch, prev) {
   const p = { ...(patch || {}) };
   const prevLow = !!(prev && prev.lowPower);
+  // Transient action from the three preset cards: 性能模式 / 低占用模式 / 自定义预设.
+  if (p.perfPreset) {
+    const mode = p.perfPreset;
+    delete p.perfPreset;
+    p.perfEnabled = true;
+    if (mode === 'performance') {
+      Object.assign(p, NORMAL_PRESET, { lowPower: false });
+      return p;
+    }
+    if (mode === 'lowPower') {
+      Object.assign(p, LOW_POWER_PRESET, { lowPower: true });
+      return p;
+    }
+    if (mode === 'custom') {
+      // Keep an existing custom configuration. When a preset is currently active,
+      // move to a balanced starting point so the 自定义预设 card becomes selected.
+      const cur = prev || {};
+      const atPreset = isLowPowerPreset(cur)
+        || (cur.textureSize === NORMAL_PRESET.textureSize && cur.idleFps === NORMAL_PRESET.idleFps
+          && cur.activeFps === NORMAL_PRESET.activeFps && cur.cursorPollMs === NORMAL_PRESET.cursorPollMs);
+      if (atPreset) Object.assign(p, CUSTOM_PRESET, { lowPower: false });
+      return p;
+    }
+    return p;
+  }
   if (p.perfEnabled === false) {
     Object.assign(p, NORMAL_PRESET, { lowPower: false, perfEnabled: false });
     return p;
@@ -360,6 +387,6 @@ module.exports = {
   DEFAULT_SETTINGS, IDLE_ACTIONS, CLICK_EXPRESSIONS, THEMES, THEME_IDS, THEME_STYLES,
   Z_ORDER_LABELS, Z_ORDER_OPTIONS, SIDEBAR_POSITIONS, normalizeVisibility, enforceVisibilityPatch,
   TEXTURE_SIZES, IDLE_FPS_OPTIONS, ACTIVE_FPS_OPTIONS, CURSOR_POLL_OPTIONS,
-  LOW_POWER_PRESET, NORMAL_PRESET, isLowPowerPreset, normalizePerformance, applyPerformancePatch,
+  LOW_POWER_PRESET, NORMAL_PRESET, CUSTOM_PRESET, isLowPowerPreset, normalizePerformance, applyPerformancePatch,
   effectivePerformance
 };

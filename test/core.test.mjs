@@ -180,6 +180,39 @@ test('performance: turning lowPower on enables the master switch', () => {
   assert.strictEqual(patch.lowPower, true);
 });
 
+test('performance: preset cards apply highest/lowest/custom', () => {
+  const perf = applyPerformancePatch({ perfPreset: 'performance' }, { perfEnabled: true, lowPower: true, ...LOW_POWER_PRESET });
+  assert.strictEqual(perf.perfEnabled, true);
+  assert.strictEqual(perf.lowPower, false);
+  assert.strictEqual(perf.textureSize, 'full');
+  assert.strictEqual(perf.idleFps, 60);
+  assert.strictEqual(perf.activeFps, 60);
+  assert.strictEqual(perf.cursorPollMs, 16);
+  assert.strictEqual(perf.perfPreset, undefined);
+  const low = applyPerformancePatch({ perfPreset: 'lowPower' }, { perfEnabled: true, lowPower: false, ...NORMAL_PRESET });
+  assert.strictEqual(low.lowPower, true);
+  assert.strictEqual(low.textureSize, '1024');
+  assert.strictEqual(low.idleFps, 15);
+  assert.strictEqual(low.activeFps, 30);
+  assert.strictEqual(low.cursorPollMs, 66);
+  const custom = applyPerformancePatch({ perfPreset: 'custom' }, { perfEnabled: true, lowPower: false, ...NORMAL_PRESET });
+  assert.strictEqual(custom.perfEnabled, true);
+  assert.strictEqual(custom.lowPower, false);
+  assert.strictEqual(custom.textureSize, '2048');
+  assert.strictEqual(custom.idleFps, 30);
+  assert.strictEqual(custom.activeFps, 60);
+  assert.strictEqual(custom.cursorPollMs, 33);
+  // Existing custom values are kept when 自定义预设 is selected again.
+  const keep = applyPerformancePatch({ perfPreset: 'custom' }, { perfEnabled: true, lowPower: false, textureSize: '1024', idleFps: 20, activeFps: 60, cursorPollMs: 33 });
+  assert.strictEqual(keep.textureSize, undefined);
+  assert.strictEqual(keep.idleFps, undefined);
+  assert.strictEqual(keep.perfEnabled, true);
+  // Choosing any preset card enables the master switch.
+  const fromOff = applyPerformancePatch({ perfPreset: 'lowPower' }, { perfEnabled: false, lowPower: false, ...NORMAL_PRESET });
+  assert.strictEqual(fromOff.perfEnabled, true);
+  assert.strictEqual(fromOff.lowPower, true);
+});
+
 test('performance: master switch off uses the normal preset at runtime', () => {
   const off = effectivePerformance({ perfEnabled: false, ...LOW_POWER_PRESET });
   assert.deepStrictEqual(off, NORMAL_PRESET);

@@ -62,6 +62,8 @@
     .zcard.sel { border-color: var(--accent); background: var(--accent-soft); }
     .zcard .lab { font-size: 13px; font-weight: 600; margin-bottom: 4px; }
     .zcard .desc { font-size: 11px; color: var(--muted); line-height: 1.4; }
+    #perfCard.disabled .zcard { opacity: 0.45; pointer-events: none; }
+    #perfCard.disabled .zcard:hover { border-color: var(--border); }
 
     /* rows */
     .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; }
@@ -262,9 +264,16 @@
               <div><div class="lab">开启性能优化</div><div class="sub">打开该选项以设置性能优化</div></div>
               <label class="toggle"><input type="checkbox" id="perfEnabled" /><span class="sl"></span></label>
             </div>
-            <div class="row">
-              <div><div class="lab">低占用模式</div><div class="sub">一键设置所有优化选项到最低占用</div></div>
-              <label class="toggle"><input type="checkbox" id="lowpower" /><span class="sl"></span></label>
+          </div>
+          <div class="card" id="perfCard">
+            <div class="zblock">
+              <div class="lab">预设模式</div>
+              <div class="sub">选择性能模式、低占用模式或自定义预设</div>
+              <div class="zgrid" id="perfMode">
+                <div class="zcard" data-mode="performance"><div class="lab">性能模式</div><div class="desc">全部配置设为最高</div></div>
+                <div class="zcard" data-mode="lowPower"><div class="lab">低占用模式</div><div class="desc">全部配置设为最低</div></div>
+                <div class="zcard" data-mode="custom"><div class="lab">自定义预设</div><div class="desc">手动调整各项配置</div></div>
+              </div>
             </div>
             <div class="row">
               <div><div class="lab">贴图大小</div><div class="sub">越小越省内存；完整贴图最清晰</div></div>
