@@ -198,8 +198,8 @@ const SIDEBAR_POSITIONS = ['right', 'left', 'top', 'bottom'];
 // of three explicit modes:
 //   - performance: every option at the highest preset (options are read-only);
 //   - lowPower:    every option at the lowest preset (options are read-only);
-//   - custom:      the user's own values (options editable). Switching from another
-//                  mode to custom starts from the performance-mode values.
+//   - custom:      the user's own values (options editable), saved separately in
+//                  `customPreset` so switching performance/lowPower ↔ custom keeps them.
 // lowPower is kept for backward compatibility and equals (perfMode === 'lowPower').
 const TEXTURE_SIZES = ['full', '2048', '1024'];
 const IDLE_FPS_OPTIONS = [60, 30, 20, 15];
@@ -210,7 +210,7 @@ const LOW_POWER_PRESET = { textureSize: '1024', idleFps: 15, activeFps: 30, curs
 const NORMAL_PRESET = { textureSize: 'full', idleFps: 60, activeFps: 60, cursorPollMs: 16 };
 const PERF_KEYS = Object.keys(LOW_POWER_PRESET);
 // Keys whose change belongs to the performance settings (locked while textures load).
-const PERF_PATCH_KEYS = ['perfEnabled', 'perfMode', 'perfPreset', 'lowPower', ...PERF_KEYS];
+const PERF_PATCH_KEYS = ['perfEnabled', 'perfMode', 'perfPreset', 'lowPower', 'customPreset', ...PERF_KEYS];
 
 function isLowPowerPreset(s) {
   return PERF_KEYS.every((k) => s[k] === LOW_POWER_PRESET[k]);
@@ -218,6 +218,27 @@ function isLowPowerPreset(s) {
 
 function samePreset(s, preset) {
   return PERF_KEYS.every((k) => s[k] === preset[k]);
+}
+
+// Pick the four performance values from a settings-like object.
+function pickPreset(s) {
+  return {
+    textureSize: s && s.textureSize,
+    idleFps: s && s.idleFps,
+    activeFps: s && s.activeFps,
+    cursorPollMs: s && s.cursorPollMs
+  };
+}
+
+// Validate the four values of a preset-like object, falling back per field.
+function validPreset(obj, fallback = NORMAL_PRESET) {
+  const o = obj && typeof obj === 'object' && !Array.isArray(obj) ? obj : {};
+  return {
+    textureSize: TEXTURE_SIZES.includes(o.textureSize) ? o.textureSize : fallback.textureSize,
+    idleFps: IDLE_FPS_OPTIONS.includes(o.idleFps) ? o.idleFps : fallback.idleFps,
+    activeFps: ACTIVE_FPS_OPTIONS.includes(o.activeFps) ? o.activeFps : fallback.activeFps,
+    cursorPollMs: CURSOR_POLL_OPTIONS.includes(o.cursorPollMs) ? o.cursorPollMs : fallback.cursorPollMs
+  };
 }
 
 const DEFAULT_SETTINGS = {
@@ -247,6 +268,7 @@ const DEFAULT_SETTINGS = {
   idleFps: 60,         // frame cap while resting (60 / 30 / 20 / 15)
   activeFps: 60,       // frame cap while a motion/expression/gaze is active (60 / 30)
   cursorPollMs: 16,    // cursor polling interval while moving (16 / 33 / 66 ms = 60 / 30 / 15 Hz)
+  customPreset: { ...NORMAL_PRESET }, // saved 自定义预设 values, kept while other modes are active
   theme: 'white',     // UI theme id (see THEMES)
   autostart: false
 };
@@ -327,16 +349,25 @@ function normalizePerformance(s, input) {
     else s.perfMode = 'custom';
   }
   if (!PERF_MODES.includes(s.perfMode)) s.perfMode = 'performance';
+  // The player's 自定义预设 values live in their own field and survive switching to
+  // 性能模式 / 低占用模式. Older configs without it start from their current custom
+  // values (when in custom mode) or from the performance-mode values.
+  const hasStoredCustom = src.customPreset && typeof src.customPreset === 'object' && !Array.isArray(src.customPreset);
+  if (hasStoredCustom) s.customPreset = validPreset(s.customPreset, NORMAL_PRESET);
+  else if (s.perfMode === 'custom') s.customPreset = validPreset(pickPreset(s), NORMAL_PRESET);
+  else s.customPreset = { ...NORMAL_PRESET };
   // When 开启性能优化 is off the user's preset (perfMode + the four values) is kept
   // untouched in settings.json; only the effective runtime configuration falls back
   // to the highest values (see effectivePerformance). Turning it on restores the preset.
   if (s.perfEnabled === false) {
     s.lowPower = false;
+    if (s.perfMode === 'custom') Object.assign(s, s.customPreset);
   } else if (s.perfMode === 'performance') {
     Object.assign(s, NORMAL_PRESET, { lowPower: false });
   } else if (s.perfMode === 'lowPower') {
     Object.assign(s, LOW_POWER_PRESET, { lowPower: true });
   } else {
+    Object.assign(s, s.customPreset);
     s.lowPower = false;
   }
   return s;
@@ -387,9 +418,13 @@ function applyPerformancePatch(patch, prev) {
     }
     if (mode === 'custom') {
       p.perfMode = 'custom';
-      // Keep an existing custom configuration; from another mode, start with the
-      // performance-mode values.
-      if (!prev || prev.perfMode !== 'custom') Object.assign(p, NORMAL_PRESET, { lowPower: false });
+      // Restore the saved 自定义预设 values; if this config never had custom values,
+      // start from the performance-mode values.
+      const base = !prev ? { ...NORMAL_PRESET }
+        : prev.perfMode === 'custom' ? validPreset(pickPreset(prev), validPreset(prev.customPreset, NORMAL_PRESET))
+          : validPreset(prev.customPreset, NORMAL_PRESET);
+      p.customPreset = base;
+      Object.assign(p, base, { lowPower: false });
       return p;
     }
     return p;
@@ -419,6 +454,14 @@ function applyPerformancePatch(patch, prev) {
     // caller explicitly chose a mode in the same patch).
     if (p.perfMode === undefined) p.perfMode = 'custom';
     p.lowPower = false;
+    if (p.perfMode === 'custom') {
+      // Editing any option in 自定义预设 updates the saved custom preset.
+      const edited = {};
+      for (const k of PERF_KEYS) if (p[k] !== undefined) edited[k] = p[k];
+      const merged = validPreset({ ...pickPreset(prev || {}), ...edited }, validPreset(prev && prev.customPreset, NORMAL_PRESET));
+      p.customPreset = merged;
+      Object.assign(p, merged);
+    }
   }
   return p;
 }

@@ -123,6 +123,15 @@ function validateConfigValue(key, value) {
     if (!PERF_MODES.includes(value)) return { ok: false, reason: `应为 ${PERF_MODES.join(' / ')}` };
     return { ok: true, value };
   }
+  if (key === 'customPreset') {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return { ok: false, reason: '应为对象' };
+    const allowed = { textureSize: TEXTURE_SIZES, idleFps: IDLE_FPS_OPTIONS, activeFps: ACTIVE_FPS_OPTIONS, cursorPollMs: CURSOR_POLL_OPTIONS };
+    for (const [k, v] of Object.entries(value)) {
+      if (!(k in allowed)) return { ok: false, reason: `含未知项「${k}」` };
+      if (!allowed[k].includes(v)) return { ok: false, reason: `${k} 取值无效` };
+    }
+    return { ok: true, value: { ...value } };
+  }
   if (key === 'theme') {
     if (typeof value !== 'string' || !THEME_IDS.includes(value)) return { ok: false, reason: '未知主题' };
     return { ok: true, value };

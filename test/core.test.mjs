@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert';
 import { computeBounds, capturePosition, BASE_WIDTH, BASE_HEIGHT } from '../src/main/layout.cjs';
-import { normalize, merge } from '../src/main/settings-store.cjs';
+import { normalize, merge, validateConfigSettings } from '../src/main/settings-store.cjs';
 import { enforceVisibilityPatch, applyPerformancePatch, LOW_POWER_PRESET, NORMAL_PRESET, effectivePerformance, effectivePerfMode, stripPerfPatch } from '../src/shared/settings.cjs';
 
 const WA = { x: 0, y: 0, width: 1920, height: 1040 };
@@ -218,8 +218,9 @@ test('performance: preset cards apply their modes', () => {
   }
   // Already custom: keep the values.
   const keep = applyPerformancePatch({ perfPreset: 'custom' }, { perfEnabled: true, perfMode: 'custom', lowPower: false, textureSize: '1024', idleFps: 20, activeFps: 60, cursorPollMs: 33 });
-  assert.strictEqual(keep.textureSize, undefined);
-  assert.strictEqual(keep.idleFps, undefined);
+  assert.strictEqual(keep.textureSize, '1024');
+  assert.strictEqual(keep.idleFps, 20);
+  assert.strictEqual(keep.cursorPollMs, 33);
   assert.strictEqual(keep.perfEnabled, true);
   assert.strictEqual(keep.perfMode, 'custom');
   // Choosing any preset card enables the master switch.
@@ -233,12 +234,75 @@ test('performance: editing an option switches to custom', () => {
   assert.strictEqual(fromPerf.perfMode, 'custom');
   assert.strictEqual(fromPerf.idleFps, 20);
   assert.strictEqual(fromPerf.lowPower, false);
-  assert.strictEqual(fromPerf.textureSize, undefined);
+  assert.strictEqual(fromPerf.textureSize, 'full');
+  assert.deepStrictEqual(fromPerf.customPreset, { textureSize: 'full', idleFps: 20, activeFps: 60, cursorPollMs: 16 });
   const fromLow = applyPerformancePatch({ textureSize: '2048' }, { perfEnabled: true, perfMode: 'lowPower', lowPower: true, ...LOW_POWER_PRESET });
   assert.strictEqual(fromLow.perfMode, 'custom');
   assert.strictEqual(fromLow.textureSize, '2048');
   assert.strictEqual(fromLow.lowPower, false);
-  assert.strictEqual(fromLow.idleFps, undefined);
+  assert.strictEqual(fromLow.idleFps, 15);
+  assert.deepStrictEqual(fromLow.customPreset, { textureSize: '2048', idleFps: 15, activeFps: 30, cursorPollMs: 66 });
+});
+
+test('performance: custom preset survives switching to other modes and back', () => {
+  const customValues = { textureSize: '2048', idleFps: 20, activeFps: 30, cursorPollMs: 33 };
+  let state = normalize({ perfEnabled: true, perfMode: 'custom', ...customValues });
+  assert.deepStrictEqual(state.customPreset, customValues);
+  assert.deepStrictEqual(effectivePerformance(state), customValues);
+  // custom -> 性能模式 -> custom
+  state = normalize(merge(state, applyPerformancePatch({ perfPreset: 'performance' }, state)));
+  assert.strictEqual(state.perfMode, 'performance');
+  assert.deepStrictEqual(state.customPreset, customValues);
+  assert.deepStrictEqual(effectivePerformance(state), NORMAL_PRESET);
+  state = normalize(merge(state, applyPerformancePatch({ perfPreset: 'custom' }, state)));
+  assert.strictEqual(state.perfMode, 'custom');
+  assert.deepStrictEqual(effectivePerformance(state), customValues);
+  assert.deepStrictEqual(state.customPreset, customValues);
+  // custom -> 低占用模式 -> custom
+  state = normalize(merge(state, applyPerformancePatch({ perfPreset: 'lowPower' }, state)));
+  assert.strictEqual(state.perfMode, 'lowPower');
+  assert.deepStrictEqual(state.customPreset, customValues);
+  assert.deepStrictEqual(effectivePerformance(state), LOW_POWER_PRESET);
+  state = normalize(merge(state, applyPerformancePatch({ perfPreset: 'custom' }, state)));
+  assert.strictEqual(state.perfMode, 'custom');
+  assert.deepStrictEqual(effectivePerformance(state), customValues);
+  // custom -> 性能模式 -> master off -> master on -> custom
+  state = normalize(merge(state, applyPerformancePatch({ perfPreset: 'performance' }, state)));
+  state = normalize(merge(state, applyPerformancePatch({ perfEnabled: false }, state)));
+  assert.strictEqual(state.perfEnabled, false);
+  assert.deepStrictEqual(state.customPreset, customValues);
+  assert.deepStrictEqual(effectivePerformance(state), NORMAL_PRESET);
+  state = normalize(merge(state, applyPerformancePatch({ perfEnabled: true }, state)));
+  assert.strictEqual(state.perfMode, 'performance');
+  assert.deepStrictEqual(state.customPreset, customValues);
+  state = normalize(merge(state, applyPerformancePatch({ perfPreset: 'custom' }, state)));
+  assert.deepStrictEqual(effectivePerformance(state), customValues);
+  // Editing inside custom also updates the saved custom preset.
+  state = normalize(merge(state, applyPerformancePatch({ idleFps: 15 }, state)));
+  assert.deepStrictEqual(state.customPreset, { ...customValues, idleFps: 15 });
+  state = normalize(merge(state, applyPerformancePatch({ perfPreset: 'performance' }, state)));
+  state = normalize(merge(state, applyPerformancePatch({ perfPreset: 'custom' }, state)));
+  assert.deepStrictEqual(effectivePerformance(state), { ...customValues, idleFps: 15 });
+});
+
+test('performance: customPreset migration from old custom config and import validation', () => {
+  // Old config without customPreset that is in custom mode keeps its active values.
+  const migrated = normalize({ perfEnabled: true, perfMode: 'custom', textureSize: '2048', idleFps: 20, activeFps: 30, cursorPollMs: 33 });
+  assert.deepStrictEqual(migrated.customPreset, { textureSize: '2048', idleFps: 20, activeFps: 30, cursorPollMs: 33 });
+  // Old config without customPreset in performance/lowPower mode starts custom preset from normal values.
+  const oldPerf = normalize({ perfEnabled: true, perfMode: 'performance' });
+  assert.deepStrictEqual(oldPerf.customPreset, NORMAL_PRESET);
+  // Exported customPreset passes import validation; invalid values/keys are rejected.
+  const ok = validateConfigSettings({ customPreset: { textureSize: '2048', idleFps: 20, activeFps: 30, cursorPollMs: 33 } });
+  assert.strictEqual(ok.errors.length, 0);
+  assert.deepStrictEqual(ok.patch.customPreset, { textureSize: '2048', idleFps: 20, activeFps: 30, cursorPollMs: 33 });
+  assert.strictEqual(validateConfigSettings({ customPreset: { textureSize: '512' } }).errors.length, 1);
+  assert.strictEqual(validateConfigSettings({ customPreset: { idleFps: 10 } }).errors.length, 1);
+  assert.strictEqual(validateConfigSettings({ customPreset: { foo: 1 } }).errors.length, 1);
+  assert.strictEqual(validateConfigSettings({ customPreset: [] }).errors.length, 1);
+  // Invalid stored customPreset fields fall back safely.
+  const bad = normalize({ customPreset: { textureSize: '512', idleFps: 17, activeFps: 45, cursorPollMs: 20 } });
+  assert.deepStrictEqual(bad.customPreset, NORMAL_PRESET);
 });
 
 test('performance: legacy lowPower patches map to modes', () => {
