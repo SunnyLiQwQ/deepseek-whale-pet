@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const {
   DEFAULT_SETTINGS, IDLE_ACTIONS, CLICK_EXPRESSIONS, THEME_IDS, SIDEBAR_POSITIONS,
-  TEXTURE_SIZES, IDLE_FPS_OPTIONS, ACTIVE_FPS_OPTIONS, CURSOR_POLL_OPTIONS,
+  TEXTURE_SIZES, IDLE_FPS_OPTIONS, ACTIVE_FPS_OPTIONS, CURSOR_POLL_OPTIONS, PERF_MODES,
   normalizeVisibility, normalizePerformance
 } = require('../shared/settings.cjs');
 
@@ -117,6 +117,10 @@ function validateConfigValue(key, value) {
   }
   if (key === 'cursorPollMs') {
     if (!CURSOR_POLL_OPTIONS.includes(value)) return { ok: false, reason: `应为 ${CURSOR_POLL_OPTIONS.join(' / ')}` };
+    return { ok: true, value };
+  }
+  if (key === 'perfMode') {
+    if (!PERF_MODES.includes(value)) return { ok: false, reason: `应为 ${PERF_MODES.join(' / ')}` };
     return { ok: true, value };
   }
   if (key === 'theme') {

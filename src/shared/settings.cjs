@@ -194,22 +194,28 @@ const CLICK_EXPRESSIONS = [
 const SIDEBAR_POSITIONS = ['right', 'left', 'top', 'bottom'];
 
 // ------------------------------------------------------------------ performance options
-// 低占用模式 is a one-click preset: it is on exactly while all four values below match
-// the low-power preset. Changing any single option turns it off (or back on if the
-// values happen to match the preset again). 开启性能优化 (perfEnabled) is the master
-// switch: when off, the stored values are preserved but the normal preset is used.
+// 开启性能优化 (perfEnabled) is the master switch. When it is on, perfMode selects one
+// of three explicit modes:
+//   - performance: every option at the highest preset (options are read-only);
+//   - lowPower:    every option at the lowest preset (options are read-only);
+//   - custom:      the user's own values (options editable). Switching from another
+//                  mode to custom starts from the performance-mode values.
+// lowPower is kept for backward compatibility and equals (perfMode === 'lowPower').
 const TEXTURE_SIZES = ['full', '2048', '1024'];
 const IDLE_FPS_OPTIONS = [60, 30, 20, 15];
 const ACTIVE_FPS_OPTIONS = [60, 30];
 const CURSOR_POLL_OPTIONS = [16, 33, 66];
+const PERF_MODES = ['performance', 'lowPower', 'custom'];
 const LOW_POWER_PRESET = { textureSize: '1024', idleFps: 15, activeFps: 30, cursorPollMs: 66 };
 const NORMAL_PRESET = { textureSize: 'full', idleFps: 60, activeFps: 60, cursorPollMs: 16 };
-// Balanced starting point used when 自定义预设 is chosen while a preset is active.
-const CUSTOM_PRESET = { textureSize: '2048', idleFps: 30, activeFps: 60, cursorPollMs: 33 };
 const PERF_KEYS = Object.keys(LOW_POWER_PRESET);
 
 function isLowPowerPreset(s) {
   return PERF_KEYS.every((k) => s[k] === LOW_POWER_PRESET[k]);
+}
+
+function samePreset(s, preset) {
+  return PERF_KEYS.every((k) => s[k] === preset[k]);
 }
 
 const DEFAULT_SETTINGS = {
@@ -233,7 +239,8 @@ const DEFAULT_SETTINGS = {
   rightClickSettings: true, // right-click the pet opens the settings window
   passthrough: false, // click-through mode: pet ignores all mouse, only watches cursor
   perfEnabled: false, // 开启性能优化: master switch; off = options disabled and normal preset used
-  lowPower: false,    // 低占用模式: true while the four performance options match the preset
+  perfMode: 'performance', // 'performance' | 'lowPower' | 'custom'
+  lowPower: false,    // legacy mirror of (perfMode === 'lowPower')
   textureSize: 'full', // 'full' | '2048' | '1024' (longest side of the low-res texture set)
   idleFps: 60,         // frame cap while resting (60 / 30 / 20 / 15)
   activeFps: 60,       // frame cap while a motion/expression/gaze is active (60 / 30)
@@ -311,16 +318,32 @@ function normalizePerformance(s, input) {
   if (!IDLE_FPS_OPTIONS.includes(s.idleFps)) s.idleFps = 60;
   if (!ACTIVE_FPS_OPTIONS.includes(s.activeFps)) s.activeFps = 60;
   if (!CURSOR_POLL_OPTIONS.includes(s.cursorPollMs)) s.cursorPollMs = 16;
-  s.lowPower = isLowPowerPreset(s);
-  // 关闭性能优化时，低占用模式关闭且所有选项回到最高，随后在 UI 中置灰。
-  if (s.perfEnabled === false) Object.assign(s, NORMAL_PRESET, { lowPower: false });
+  // Migrate configs that predate the explicit mode: infer it from the stored values.
+  if (!PERF_MODES.includes(src.perfMode)) {
+    if (src.lowPower === true || isLowPowerPreset(s)) s.perfMode = 'lowPower';
+    else if (samePreset(s, NORMAL_PRESET)) s.perfMode = 'performance';
+    else s.perfMode = 'custom';
+  }
+  if (!PERF_MODES.includes(s.perfMode)) s.perfMode = 'performance';
+  // Enforce the selected mode's values; master off resets to 性能模式 (highest).
+  if (s.perfEnabled === false) {
+    s.perfMode = 'performance';
+    Object.assign(s, NORMAL_PRESET, { lowPower: false });
+  } else if (s.perfMode === 'performance') {
+    Object.assign(s, NORMAL_PRESET, { lowPower: false });
+  } else if (s.perfMode === 'lowPower') {
+    Object.assign(s, LOW_POWER_PRESET, { lowPower: true });
+  } else {
+    s.lowPower = false;
+  }
   return s;
 }
 
-// The values actually applied at runtime: the stored options when 开启性能优化 is on,
-// otherwise the normal preset (highest quality / frame rate).
+// The values actually applied at runtime.
 function effectivePerformance(s) {
   if (!s || s.perfEnabled === false) return { ...NORMAL_PRESET };
+  if (s.perfMode === 'performance') return { ...NORMAL_PRESET };
+  if (s.perfMode === 'lowPower') return { ...LOW_POWER_PRESET };
   return {
     textureSize: TEXTURE_SIZES.includes(s.textureSize) ? s.textureSize : 'full',
     idleFps: IDLE_FPS_OPTIONS.includes(s.idleFps) ? s.idleFps : 60,
@@ -330,10 +353,10 @@ function effectivePerformance(s) {
 }
 
 // Intent-aware correction for an incoming settings patch:
-//   - turning 开启性能优化 off resets the options to the normal preset (lowPower off);
-//   - turning lowPower on applies the low-power preset and enables 开启性能优化;
-//   - turning it off restores the normal preset;
-//   - editing an individual option re-derives lowPower from the merged result.
+//   - choosing a preset card applies its values (custom starts from performance values);
+//   - turning 开启性能优化 off resets to 性能模式 (highest) and disables the options;
+//   - legacy lowPower patches map to the lowPower / performance modes;
+//   - editing an individual option switches to 自定义预设.
 function applyPerformancePatch(patch, prev) {
   const p = { ...(patch || {}) };
   const prevLow = !!(prev && prev.lowPower);
@@ -343,42 +366,45 @@ function applyPerformancePatch(patch, prev) {
     delete p.perfPreset;
     p.perfEnabled = true;
     if (mode === 'performance') {
+      p.perfMode = 'performance';
       Object.assign(p, NORMAL_PRESET, { lowPower: false });
       return p;
     }
     if (mode === 'lowPower') {
+      p.perfMode = 'lowPower';
       Object.assign(p, LOW_POWER_PRESET, { lowPower: true });
       return p;
     }
     if (mode === 'custom') {
-      // Keep an existing custom configuration. When a preset is currently active,
-      // move to a balanced starting point so the 自定义预设 card becomes selected.
-      const cur = prev || {};
-      const atPreset = isLowPowerPreset(cur)
-        || (cur.textureSize === NORMAL_PRESET.textureSize && cur.idleFps === NORMAL_PRESET.idleFps
-          && cur.activeFps === NORMAL_PRESET.activeFps && cur.cursorPollMs === NORMAL_PRESET.cursorPollMs);
-      if (atPreset) Object.assign(p, CUSTOM_PRESET, { lowPower: false });
+      p.perfMode = 'custom';
+      // Keep an existing custom configuration; from another mode, start with the
+      // performance-mode values.
+      if (!prev || prev.perfMode !== 'custom') Object.assign(p, NORMAL_PRESET, { lowPower: false });
       return p;
     }
     return p;
   }
   if (p.perfEnabled === false) {
+    p.perfMode = 'performance';
     Object.assign(p, NORMAL_PRESET, { lowPower: false, perfEnabled: false });
     return p;
   }
   if (p.lowPower === true) {
-    // Turning the preset on always enables the master switch, even if lowPower was
-    // already stored as true while 开启性能优化 was off.
+    p.perfMode = 'lowPower';
     if (!prevLow) Object.assign(p, LOW_POWER_PRESET, { lowPower: true, perfEnabled: true });
-    else p.perfEnabled = true;
+    else { p.lowPower = true; p.perfEnabled = true; }
     return p;
   }
   if (p.lowPower === false && prevLow) {
+    p.perfMode = 'performance';
     Object.assign(p, NORMAL_PRESET, { lowPower: false });
     return p;
   }
   if (PERF_KEYS.some((k) => k in p)) {
-    p.lowPower = isLowPowerPreset({ ...(prev || {}), ...p });
+    // Editing any individual option puts the settings into 自定义预设 (unless the
+    // caller explicitly chose a mode in the same patch).
+    if (p.perfMode === undefined) p.perfMode = 'custom';
+    p.lowPower = false;
   }
   return p;
 }
@@ -387,6 +413,6 @@ module.exports = {
   DEFAULT_SETTINGS, IDLE_ACTIONS, CLICK_EXPRESSIONS, THEMES, THEME_IDS, THEME_STYLES,
   Z_ORDER_LABELS, Z_ORDER_OPTIONS, SIDEBAR_POSITIONS, normalizeVisibility, enforceVisibilityPatch,
   TEXTURE_SIZES, IDLE_FPS_OPTIONS, ACTIVE_FPS_OPTIONS, CURSOR_POLL_OPTIONS,
-  LOW_POWER_PRESET, NORMAL_PRESET, CUSTOM_PRESET, isLowPowerPreset, normalizePerformance, applyPerformancePatch,
+  LOW_POWER_PRESET, NORMAL_PRESET, PERF_MODES, isLowPowerPreset, normalizePerformance, applyPerformancePatch,
   effectivePerformance
 };

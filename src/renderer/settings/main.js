@@ -172,17 +172,14 @@ function render() {
   $('cursorPollMs').value = String(settings.cursorPollMs ?? 16);
   // 只有打开「开启性能优化」时，下面的选项才可修改。
   const perfOff = !settings.perfEnabled;
-  $('textureSize').disabled = perfOff;
-  $('idleFps').disabled = perfOff;
-  $('activeFps').disabled = perfOff;
-  $('cursorPollMs').disabled = perfOff;
+  const perfMode = ['performance', 'lowPower', 'custom'].includes(settings.perfMode) ? settings.perfMode : 'performance';
+  // 性能模式 / 低占用模式下四个选项为只读；只有自定义预设可修改。
+  const perfReadOnly = perfOff || perfMode !== 'custom';
+  $('textureSize').disabled = perfReadOnly;
+  $('idleFps').disabled = perfReadOnly;
+  $('activeFps').disabled = perfReadOnly;
+  $('cursorPollMs').disabled = perfReadOnly;
   $('perfCard').classList.toggle('disabled', perfOff);
-  // The selected preset card is derived from the current values; manual edits
-  // naturally move the selection to 自定义预设.
-  const perfMode = settings.lowPower ? 'lowPower'
-    : (settings.textureSize === 'full' && settings.idleFps === 60 && settings.activeFps === 60 && settings.cursorPollMs === 16)
-      ? 'performance'
-      : 'custom';
   document.querySelectorAll('#perfMode .zcard').forEach((c) => {
     c.classList.toggle('sel', c.dataset.mode === perfMode);
   });
