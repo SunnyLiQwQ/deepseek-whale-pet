@@ -310,6 +310,8 @@ function normalizePerformance(s, input) {
   if (!ACTIVE_FPS_OPTIONS.includes(s.activeFps)) s.activeFps = 60;
   if (!CURSOR_POLL_OPTIONS.includes(s.cursorPollMs)) s.cursorPollMs = 16;
   s.lowPower = isLowPowerPreset(s);
+  // 关闭性能优化时，低占用模式关闭且所有选项回到最高，随后在 UI 中置灰。
+  if (s.perfEnabled === false) Object.assign(s, NORMAL_PRESET, { lowPower: false });
   return s;
 }
 
@@ -326,12 +328,17 @@ function effectivePerformance(s) {
 }
 
 // Intent-aware correction for an incoming settings patch:
+//   - turning 开启性能优化 off resets the options to the normal preset (lowPower off);
 //   - turning lowPower on applies the low-power preset and enables 开启性能优化;
 //   - turning it off restores the normal preset;
 //   - editing an individual option re-derives lowPower from the merged result.
 function applyPerformancePatch(patch, prev) {
   const p = { ...(patch || {}) };
   const prevLow = !!(prev && prev.lowPower);
+  if (p.perfEnabled === false) {
+    Object.assign(p, NORMAL_PRESET, { lowPower: false, perfEnabled: false });
+    return p;
+  }
   if (p.lowPower === true) {
     // Turning the preset on always enables the master switch, even if lowPower was
     // already stored as true while 开启性能优化 was off.

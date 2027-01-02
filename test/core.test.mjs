@@ -185,9 +185,24 @@ test('performance: master switch off uses the normal preset at runtime', () => {
   assert.deepStrictEqual(off, NORMAL_PRESET);
   const on = effectivePerformance({ perfEnabled: true, ...LOW_POWER_PRESET });
   assert.deepStrictEqual(on, LOW_POWER_PRESET);
-  // Toggling the master switch itself does not rewrite the stored options.
+  // Turning the master switch off resets the stored options to the highest values.
   const patch = applyPerformancePatch({ perfEnabled: false }, { perfEnabled: true, lowPower: true, ...LOW_POWER_PRESET });
   assert.strictEqual(patch.perfEnabled, false);
-  assert.strictEqual(patch.textureSize, undefined);
-  assert.strictEqual(patch.lowPower, undefined);
+  assert.strictEqual(patch.lowPower, false);
+  assert.strictEqual(patch.textureSize, 'full');
+  assert.strictEqual(patch.idleFps, 60);
+  assert.strictEqual(patch.activeFps, 60);
+  assert.strictEqual(patch.cursorPollMs, 16);
+  // A stored config with the master off is normalized the same way.
+  const stored = normalize({ perfEnabled: false, ...LOW_POWER_PRESET });
+  assert.strictEqual(stored.lowPower, false);
+  assert.strictEqual(stored.textureSize, 'full');
+  assert.strictEqual(stored.idleFps, 60);
+  assert.strictEqual(stored.activeFps, 60);
+  assert.strictEqual(stored.cursorPollMs, 16);
+  // Turning the master on again starts from the highest values (editable).
+  const onAgain = applyPerformancePatch({ perfEnabled: true }, { perfEnabled: false, lowPower: false, ...NORMAL_PRESET });
+  assert.strictEqual(onAgain.perfEnabled, true);
+  assert.strictEqual(onAgain.lowPower, undefined);
+  assert.strictEqual(onAgain.textureSize, undefined);
 });
