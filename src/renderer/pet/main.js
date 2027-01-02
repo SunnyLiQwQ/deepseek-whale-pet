@@ -43,6 +43,15 @@ let themes = null;
 let hovered = false;
 let dragging = false;
 let pointerDownPos = null;
+let perfLoading = false; // true while a texture set is being loaded/swapped
+
+// Tell the main process (which locks performance settings and the tray item) and the
+// sidebar button about the texture loading state.
+function reportPerfLoading(loading) {
+  perfLoading = !!loading;
+  sidebar.setPerfLoading(perfLoading);
+  if (window.pet.setPerfLoading) window.pet.setPerfLoading(perfLoading);
+}
 
 // Apply the sidebar/bubble theme (CSS variables on :root).
 function applyTheme(themeId, themes) {
@@ -174,7 +183,11 @@ async function bootstrap() {
     if (nextPerf.textureSize !== prevPerf.textureSize) {
       // Reload with the matching texture set. The model is briefly removed while
       // loading, then the window shape is refreshed once it is back.
-      model.reload(modelUrlFor(nextPerf.textureSize)).then(() => updateShape());
+      reportPerfLoading(true);
+      model.reload(modelUrlFor(nextPerf.textureSize))
+        .then(() => updateShape())
+        .catch((err) => console.error('[pet] texture reload failed:', err))
+        .finally(() => reportPerfLoading(false));
     }
     if (nextPerf.idleFps !== prevPerf.idleFps || nextPerf.activeFps !== prevPerf.activeFps) {
       model.setFrameRates(nextPerf.idleFps, nextPerf.activeFps);
@@ -187,6 +200,7 @@ async function bootstrap() {
   });
 
   try {
+    reportPerfLoading(true); // initial texture load: lock performance settings
     model.setViewZoom(settings.viewZoom); // set the visible region before init fits
     await model.init();
     model.lookNeutral();
@@ -203,6 +217,8 @@ async function bootstrap() {
   } catch (err) {
     console.error('[pet] model load failed:', err);
     document.getElementById('loading').textContent = '模型加载失败: ' + (err && err.message ? err.message : err);
+  } finally {
+    reportPerfLoading(false);
   }
 }
 
@@ -219,6 +235,7 @@ function handleAction(action) {
       window.pet.updateSettings({ passthrough: !settings.passthrough });
       break;
     case 'lowpower':
+      if (perfLoading) break;
       window.pet.updateSettings({ perfEnabled: !settings.perfEnabled });
       break;
     case 'corner':

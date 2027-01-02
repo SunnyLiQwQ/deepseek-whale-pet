@@ -21,6 +21,7 @@ contextBridge.exposeInMainWorld('settingsApi', {
   openExternal: (url) => ipcRenderer.invoke('settings:open-external', url),
   checkUpdate: () => ipcRenderer.invoke('settings:check-update'),
   onChanged: (handler) => on('settings:changed', handler),
+  onPerfLoading: (handler) => on('perf:loading', handler),
   onSetTab: (handler) => on('settings:set-tab', handler),
   dragMove: () => { ipcRenderer.send('settings:drag-start'); },
   dragEnd: () => { ipcRenderer.send('settings:drag-end'); }

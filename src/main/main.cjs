@@ -6,7 +6,7 @@ const layout = require('./layout.cjs');
 const win32 = require('./win32.cjs');
 const { getStore } = require('./store-access.cjs');
 const { registerScheme, serveApp } = require('./protocol.cjs');
-const { THEMES, THEME_STYLES, enforceVisibilityPatch, applyPerformancePatch, effectivePerformance } = require('../shared/settings.cjs');
+const { THEMES, THEME_STYLES, enforceVisibilityPatch, applyPerformancePatch, effectivePerformance, stripPerfPatch } = require('../shared/settings.cjs');
 const { validateConfigSettings } = require('./settings-store.cjs');
 const { checkForUpdate } = require('./update-check.cjs');
 const { confirmQuit: askQuit } = require('./quit-confirm.cjs');
@@ -30,6 +30,27 @@ let quitting = false;
 let dragBase = null;
 let petReady = false; // true once the pet window has fired ready-to-show
 let cursorPollMs = 16; // active cursor polling interval; kept in sync with effective settings
+// True while the pet renderer is loading/swapping textures for a performance change.
+// Performance settings are locked during that time so reloads can never overlap.
+let perfLoading = false;
+let perfLoadingGuard = null;
+const PERF_LOAD_GUARD_MS = 60000;
+
+function setPerfLoading(loading) {
+  const next = !!loading;
+  if (perfLoadingGuard) { clearTimeout(perfLoadingGuard); perfLoadingGuard = null; }
+  if (next) {
+    // Safety net: if the renderer dies or never reports completion, unlock anyway.
+    perfLoadingGuard = setTimeout(() => {
+      perfLoadingGuard = null;
+      if (perfLoading) { console.warn('[perf] texture load timeout — unlocking settings'); setPerfLoading(false); }
+    }, PERF_LOAD_GUARD_MS);
+  }
+  if (perfLoading === next) return;
+  perfLoading = next;
+  if (settingsWin && !settingsWin.isDestroyed()) settingsWin.webContents.send('perf:loading', perfLoading);
+  if (tray && !tray.isDestroyed()) tray.setContextMenu(buildTrayMenu());
+}
 
 // Cursor polling is adaptive: the configured interval while the cursor is moving and a
 // slower interval when it is still (enough to notice the next movement). Nothing is
@@ -154,6 +175,7 @@ function destroyPetWindow() {
   dragBase = null;
   lastSentBounds = null;
   stopCursorLoop();
+  setPerfLoading(false);
   if (win && !win.isDestroyed()) {
     win.destroy();
     console.log('[pet] window hidden — renderer released');
@@ -210,6 +232,13 @@ function broadcast(channel, payload) {
 
 function updateSettings(patch) {
   const prev = store.load();
+  // While textures are loading, ignore performance changes (settings page, tray,
+  // sidebar and imports all go through here). Other unrelated settings still apply.
+  if (perfLoading) {
+    const filtered = stripPerfPatch(patch);
+    if (Object.keys(filtered).length === 0) return prev;
+    patch = filtered;
+  }
   // Keep the pet recoverable: hiding the pet/tray or enabling stealth forces a
   // consistent combination of visible / showTray / passthrough (see the helper).
   patch = enforceVisibilityPatch(patch, prev);
@@ -224,7 +253,14 @@ function updateSettings(patch) {
     delete p.passthrough;
     patch = p;
   }
+  const prevPerf = effectivePerformance(prev);
   const next = store.save(patch);
+  const nextPerf = effectivePerformance(next);
+  // A texture-size change makes the pet renderer reload its textures. Lock the
+  // performance settings from this moment until the renderer reports completion.
+  if (prevPerf.textureSize !== nextPerf.textureSize && petWin && !petWin.isDestroyed() && petReady) {
+    setPerfLoading(true);
+  }
   cursorPollMs = effectivePerformance(next).cursorPollMs;
   if (next.zOrder !== prev.zOrder) applyZOrder(next.zOrder);
   if (next.scale !== prev.scale || next.position.x !== prev.position.x || next.position.y !== prev.position.y) applyGeometry(next);
@@ -275,7 +311,7 @@ function openSettings(tab) {
   settingsWin.loadURL('pet://app/dist/settings/index.html');
   settingsWin.once('ready-to-show', () => {
     settingsWin.show(); settingsWin.focus();
-    settingsWin.webContents.send('settings:init', { settings: store.load(), themes: THEMES, themeStyles: THEME_STYLES, tab: tab || 'general', version: app.getVersion(), traySupported });
+    settingsWin.webContents.send('settings:init', { settings: store.load(), themes: THEMES, themeStyles: THEME_STYLES, tab: tab || 'general', version: app.getVersion(), traySupported, perfLoading });
   });
   // Destroy (not hide) on close: a hidden settings window keeps its renderer process
   // alive, which would defeat the memory savings when the pet is hidden as well.
@@ -409,7 +445,8 @@ function buildTrayMenu() {
     { label: '隐身模式', type: 'checkbox', checked: s.passthrough, click: (item) => updateSettings({ passthrough: item.checked }) },
     // 性能优化: master switch, same setting as 设置 → 性能优化 → 开启性能优化. Toggling
     // broadcasts settings:changed so the pet applies/restores its performance options.
-    { label: '性能优化', type: 'checkbox', checked: !!s.perfEnabled, click: (item) => updateSettings({ perfEnabled: item.checked }) },
+    // Disabled while textures are loading.
+    { label: '性能优化', type: 'checkbox', checked: !!s.perfEnabled, enabled: !perfLoading, click: (item) => updateSettings({ perfEnabled: item.checked }) },
     {
       label: '窗口层级',
       submenu: [
@@ -482,6 +519,9 @@ function registerIpc() {
   ipcMain.handle('pet:set-locked', (_e, locked) => updateSettings({ locked: !!locked }));
   ipcMain.handle('pet:quit', async () => { if (await confirmQuitCentered()) quitNow(); return true; });
   ipcMain.on('pet:drag-start', () => { bringToFront(); startDrag(); });
+  ipcMain.on('pet:perf-loading', (e, loading) => {
+    if (petWin && !petWin.isDestroyed() && e.sender === petWin.webContents) setPerfLoading(!!loading);
+  });
   ipcMain.on('pet:drag-by', (_e, dx, dy) => dragBy(Number(dx) || 0, Number(dy) || 0));
   ipcMain.on('pet:drag-end', () => stopDrag(true));
   ipcMain.on('pet:set-shape', (_e, rects) => {
@@ -504,6 +544,7 @@ function registerIpc() {
   ipcMain.handle('settings:get', () => store.load());
   ipcMain.handle('settings:update', (_e, patch) => updateSettings(patch));
   ipcMain.handle('settings:reset', () => {
+    if (perfLoading) return store.load();
     const next = store.reset();
     cursorPollMs = effectivePerformance(next).cursorPollMs;
     applyZOrder(next.zOrder); applyGeometry(next); applyAutostart(next.autostart); applyTray();
@@ -581,6 +622,7 @@ function registerIpc() {
     }
   });
   ipcMain.handle('settings:import-config', async () => {
+    if (perfLoading) return { ok: false, message: '正在加载贴图，请稍后再试' };
     const win = settingsWin && !settingsWin.isDestroyed() ? settingsWin : undefined;
     const r = await dialog.showOpenDialog(win, {
       title: '导入偏好配置',
@@ -650,6 +692,7 @@ app.on('window-all-closed', (e) => { if (!quitting) e.preventDefault?.(); });
 app.on('before-quit', () => {
   quitting = true;
   if (cursorTimer) clearInterval(cursorTimer);
+  if (perfLoadingGuard) { clearTimeout(perfLoadingGuard); perfLoadingGuard = null; }
   if (settingsDragTimer) clearInterval(settingsDragTimer);
   if (tray) tray.destroy();
 });

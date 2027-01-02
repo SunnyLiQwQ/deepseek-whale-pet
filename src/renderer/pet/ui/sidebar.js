@@ -10,6 +10,7 @@ export class Sidebar {
     this.visible = false;
     this._transitionUntil = 0;
     this._hideTimer = null;
+    this.perfLoading = false;
     this.settings = { sidebarOnHover: true, locked: !!isLocked, zOrder: zOrder ?? 0, passthrough: false, perfEnabled: false };
 
     this.el.querySelectorAll('button').forEach((btn) => {
@@ -48,7 +49,14 @@ export class Sidebar {
     ghostBtn.title = this.settings.passthrough ? '取消隐身' : '隐身';
     const batteryBtn = this.el.querySelector('[data-action="lowpower"]');
     batteryBtn.classList.toggle('active', !!this.settings.perfEnabled);
-    batteryBtn.title = '性能优化';
+    batteryBtn.disabled = !!this.perfLoading;
+    batteryBtn.title = this.perfLoading ? '正在加载贴图' : '性能优化';
+  }
+
+  /** Performance settings are locked while textures load. */
+  setPerfLoading(loading) {
+    this.perfLoading = !!loading;
+    this.render();
   }
 
   show() {

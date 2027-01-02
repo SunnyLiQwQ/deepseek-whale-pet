@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert';
 import { computeBounds, capturePosition, BASE_WIDTH, BASE_HEIGHT } from '../src/main/layout.cjs';
 import { normalize, merge } from '../src/main/settings-store.cjs';
-import { enforceVisibilityPatch, applyPerformancePatch, LOW_POWER_PRESET, NORMAL_PRESET, effectivePerformance, effectivePerfMode } from '../src/shared/settings.cjs';
+import { enforceVisibilityPatch, applyPerformancePatch, LOW_POWER_PRESET, NORMAL_PRESET, effectivePerformance, effectivePerfMode, stripPerfPatch } from '../src/shared/settings.cjs';
 
 const WA = { x: 0, y: 0, width: 1920, height: 1040 };
 
@@ -316,4 +316,17 @@ test('performance: master switch off preserves the preset and restores it on re-
   assert.deepStrictEqual(effectivePerformance({ perfEnabled: true, perfMode: 'performance', ...LOW_POWER_PRESET }), NORMAL_PRESET);
   assert.deepStrictEqual(effectivePerformance({ perfEnabled: true, perfMode: 'lowPower', ...NORMAL_PRESET }), LOW_POWER_PRESET);
   assert.deepStrictEqual(effectivePerformance({ perfEnabled: true, perfMode: 'custom', ...LOW_POWER_PRESET }), LOW_POWER_PRESET);
+});
+
+test('performance: stripPerfPatch removes every performance setting and keeps others', () => {
+  const perfPatch = {
+    perfEnabled: false, perfMode: 'custom', perfPreset: 'lowPower', lowPower: true,
+    textureSize: '1024', idleFps: 15, activeFps: 30, cursorPollMs: 66
+  };
+  for (const k of Object.keys(perfPatch)) {
+    assert.deepStrictEqual(stripPerfPatch({ [k]: perfPatch[k] }), {}, `single perf key ${k} should be stripped`);
+  }
+  assert.deepStrictEqual(stripPerfPatch({ ...perfPatch, theme: 'black', locked: true }), { theme: 'black', locked: true });
+  assert.deepStrictEqual(stripPerfPatch({}), {});
+  assert.deepStrictEqual(stripPerfPatch(null), {});
 });

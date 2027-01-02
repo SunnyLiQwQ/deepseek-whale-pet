@@ -110,8 +110,8 @@ export class PetModel {
     return this;
   }
 
-  /** Load a Live2D model from `url`, wire its setup, and fit it. Used by init() and reload(). */
-  async _loadModel(url) {
+  /** Create and configure a Live2D model (not added to the stage yet). */
+  async _createModel(url) {
     const app = this.app;
     const model = await Live2DModel.from(url, {
       autoInteract: false,   // we drive focus / hit-testing ourselves
@@ -124,10 +124,6 @@ export class PetModel {
       idleMotionGroup: '__noop__',
       motionPreload: 'NONE',
     });
-    this.model = model;
-    this.modelUrl = url;
-    app.stage.addChild(model);
-
     model.anchor.set(0.5, 0.5); // pivot at the canvas center
 
     // CRITICAL: this model uses 49 clipping masks, but Cubism's fast mask mode supports
@@ -161,28 +157,88 @@ export class PetModel {
     // reads as a modeling error, so we force that drawable's opacity to 0 every frame
     // (after coreModel.update recomputes opacities, before it is drawn).
     this._hideDrawables(model, ['ArtMesh3']);
+    return model;
+  }
 
+  /** Load a model, put it on the stage and fit it (initial load). */
+  async _loadModel(url) {
+    const model = await this._createModel(url);
+    this._attachModel(model, url);
+    return model;
+  }
+
+  /** Put a configured model on the stage and fit it. */
+  _attachModel(model, url) {
+    this.model = model;
+    this.modelUrl = url;
+    this.app.stage.addChild(model);
     this.fit();
   }
 
   /**
-   * Reload the model from a different model3.json (e.g. switching between the full and
-   * low-resource texture sets when 低占用模式 is toggled). Destroys the current model —
-   * including its GPU textures — then loads and fits the replacement in place.
+   * Reload the model from a different model3.json (full / 2048px / 1024px texture set).
+   * Reloads are strictly serialized: a request arriving while another reload is in
+   * progress is coalesced into the next iteration, so two loads can never race and
+   * leave an orphaned model/texture on the stage. The caller's settings are locked by
+   * the main process while a reload runs; this queue is the last line of defense.
    */
-  async reload(url) {
+  reload(url) {
+    this._reloadWanted = url;
+    if (this._reloadPromise) return this._reloadPromise;
+    this._reloadPromise = (async () => {
+      let firstError = null;
+      try {
+        while (this._reloadWanted !== null && this._reloadWanted !== undefined) {
+          const nextUrl = this._reloadWanted;
+          this._reloadWanted = null;
+          if (this.ready && this.model && nextUrl === this.modelUrl) continue;
+          try {
+            await this._reloadOnce(nextUrl);
+          } catch (err) {
+            firstError = firstError || err;
+            console.error('[model] texture reload failed:', err && err.message ? err.message : err);
+          }
+        }
+      } finally {
+        this._reloadPromise = null;
+        this._reloadWanted = null;
+      }
+      if (firstError) throw firstError;
+    })();
+    return this._reloadPromise;
+  }
+
+  async _reloadOnce(url) {
     if (!this.app) { this.modelUrl = url; return this.init(); }
     const old = this.model;
-    if (old) {
-      this.app.stage.removeChild(old);
+    const oldWasReady = this.ready;
+    this.ready = false;
+    this.hitMask = null;
+    this._lastFocus = { x: Infinity, y: Infinity };
+    let model;
+    try {
+      // Build the replacement while the old model stays on stage, so the canvas is
+      // never emptied; a failed load simply leaves the previous model visible.
+      model = await this._createModel(url);
+    } catch (err) {
+      this.ready = oldWasReady && !!old;
+      this._wake();
+      if (old && this.app && this.app.ticker) this.app.ticker.addOnce(() => this.buildHitMask());
+      throw err;
+    }
+    // Atomic swap in one tick: attach + fit the new model, then remove and destroy
+    // the old model (including its GPU textures). Only the new model can remain.
+    this._attachModel(model, url);
+    if (old && old !== model) {
+      try { this.app.stage.removeChild(old); } catch {}
       try { old.destroy({ children: true, texture: true, baseTexture: true }); } catch {}
     }
-    this.model = null;
-    this.hitMask = null;
-    this.ready = false;
-    this._lastFocus = { x: Infinity, y: Infinity };
-    await this._loadModel(url);
+    // Wait until the replacement model has been updated and drawn at least once.
+    // Drawable vertices (used for the window shape) are stale until then; marking the
+    // model ready earlier could shrink the window shape for a few frames.
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     this.ready = true;
+    this._lastFocus = { x: Infinity, y: Infinity };
     this._wake();
     // Rebuild the hit mask on the next tick, after the replacement model has been
     // updated and rendered once (matches init(), so the mask reflects the fitted pose).

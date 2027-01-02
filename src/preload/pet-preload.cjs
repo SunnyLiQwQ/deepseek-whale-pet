@@ -20,6 +20,7 @@ contextBridge.exposeInMainWorld('pet', {
   dragBy: (dx, dy) => ipcRenderer.send('pet:drag-by', dx, dy),
   dragEnd: () => ipcRenderer.send('pet:drag-end'),
   setShape: (rects) => ipcRenderer.send('pet:set-shape', rects),
+  setPerfLoading: (loading) => ipcRenderer.send('pet:perf-loading', !!loading),
   onCursor: (handler) => on('cursor:update', handler),
   onSettings: (handler) => on('settings:changed', handler),
   onSetTab: (handler) => on('settings:set-tab', handler),

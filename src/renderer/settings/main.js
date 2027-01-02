@@ -5,6 +5,7 @@ let themes = null;
 let themeStyles = null;
 let renderedThemeStyle = null;
 let traySupported = true;
+let perfLoading = false; // true while the pet is loading/swapping textures
 
 // The idle actions the character can perform (order/ids must match IDLE_ACTIONS in
 // src/shared/settings.cjs). Labels are duplicated here for the settings UI. The
@@ -177,12 +178,17 @@ function render() {
   $('cursorPollMs').value = String(shownPerf.cursorPollMs ?? 16);
   // 只有打开「开启性能优化」时，下面的选项才可修改。
   // 性能模式 / 低占用模式下四个选项为只读；只有自定义预设可修改。
-  const perfReadOnly = perfOff || perfMode !== 'custom';
+  // 加载贴图期间锁定所有性能优化设置（总开关、预设卡片、四个选项）。
+  const perfReadOnly = perfOff || perfLoading || perfMode !== 'custom';
+  $('perfEnabled').disabled = perfLoading;
   $('textureSize').disabled = perfReadOnly;
   $('idleFps').disabled = perfReadOnly;
   $('activeFps').disabled = perfReadOnly;
   $('cursorPollMs').disabled = perfReadOnly;
-  $('perfCard').classList.toggle('disabled', perfOff);
+  $('perfCard').classList.toggle('disabled', perfOff || perfLoading);
+  $('perf-loading-note').hidden = !perfLoading;
+  $('btn-reset').disabled = perfLoading;
+  $('btn-import').disabled = perfLoading;
   document.querySelectorAll('#perfMode .zcard').forEach((c) => {
     c.classList.toggle('sel', c.dataset.mode === perfMode);
   });
@@ -418,6 +424,7 @@ window.settingsApi.init((payload) => {
   themeStyles = payload.themeStyles || null;
   renderedThemeStyle = null;
   traySupported = payload.traySupported !== false;
+  perfLoading = !!payload.perfLoading;
   buildActionChips();
   buildClickChips();
   buildThemeStyleSelect();
@@ -433,5 +440,10 @@ window.settingsApi.onSetTab((tab) => setCategory(tab));
 
 window.settingsApi.onChanged((s) => {
   settings = s;
+  render();
+});
+
+window.settingsApi.onPerfLoading((loading) => {
+  perfLoading = !!loading;
   render();
 });

@@ -209,6 +209,8 @@ const PERF_MODES = ['performance', 'lowPower', 'custom'];
 const LOW_POWER_PRESET = { textureSize: '1024', idleFps: 15, activeFps: 30, cursorPollMs: 66 };
 const NORMAL_PRESET = { textureSize: 'full', idleFps: 60, activeFps: 60, cursorPollMs: 16 };
 const PERF_KEYS = Object.keys(LOW_POWER_PRESET);
+// Keys whose change belongs to the performance settings (locked while textures load).
+const PERF_PATCH_KEYS = ['perfEnabled', 'perfMode', 'perfPreset', 'lowPower', ...PERF_KEYS];
 
 function isLowPowerPreset(s) {
   return PERF_KEYS.every((k) => s[k] === LOW_POWER_PRESET[k]);
@@ -421,10 +423,18 @@ function applyPerformancePatch(patch, prev) {
   return p;
 }
 
+// Drop all performance-related keys from a settings patch (used while textures load,
+// when performance settings are temporarily locked).
+function stripPerfPatch(patch) {
+  const p = { ...(patch || {}) };
+  for (const k of PERF_PATCH_KEYS) delete p[k];
+  return p;
+}
+
 module.exports = {
   DEFAULT_SETTINGS, IDLE_ACTIONS, CLICK_EXPRESSIONS, THEMES, THEME_IDS, THEME_STYLES,
   Z_ORDER_LABELS, Z_ORDER_OPTIONS, SIDEBAR_POSITIONS, normalizeVisibility, enforceVisibilityPatch,
   TEXTURE_SIZES, IDLE_FPS_OPTIONS, ACTIVE_FPS_OPTIONS, CURSOR_POLL_OPTIONS,
-  LOW_POWER_PRESET, NORMAL_PRESET, PERF_MODES, isLowPowerPreset, normalizePerformance, applyPerformancePatch,
-  effectivePerformance, effectivePerfMode
+  LOW_POWER_PRESET, NORMAL_PRESET, PERF_MODES, PERF_PATCH_KEYS, isLowPowerPreset, normalizePerformance, applyPerformancePatch,
+  effectivePerformance, effectivePerfMode, stripPerfPatch
 };
