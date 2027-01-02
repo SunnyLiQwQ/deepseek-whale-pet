@@ -156,7 +156,7 @@ function render() {
     ? '托盘图标无法显示，无法开启隐身模式'
     : trayHidden
       ? '隐藏托盘图标时无法开启隐身模式'
-      : '桌宠只显示、不响应任何鼠标操作';
+      : '桌宠只显示，不响应任何鼠标操作';
   for (const [id, key, , , fmt] of sliders) {
     $(id).value = settings[key];
     $(id + '-val').textContent = fmt(settings[key]);
